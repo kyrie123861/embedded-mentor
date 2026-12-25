@@ -1,0 +1,21 @@
+[package]
+name = "embedded-mentor"
+version = "1.0.0"
+description = "嵌入式项目陪跑导师 — 面向物联网/嵌入式学生的 AI 项目陪跑桌面工作台"
+authors = ["Embedded Mentor Team"]
+edition = "2021"
+
+[lib]
+name = "embedded_mentor_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = { version = "0.32", features = ["bundled"] }
+keyring = { version = "3", features = ["windows-native"] }
+serialport = "4"
