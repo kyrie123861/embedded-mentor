@@ -1,0 +1,10 @@
+﻿[BOOT_OK] MCU=STM32F103C8T6 SYSCLK=72MHz USART1=115200 LED=PB0-PB7 delay=80ms
+[LED] round=1 step=PB0 delay=80ms
+[LED] round=1 step=PB1 delay=80ms
+[LED] round=1 step=PB2 delay=80ms
+[LED] round=1 step=PB3 delay=80ms
+[LED] round=1 step=PB4 delay=80ms
+[LED] round=1 step=PB5 delay=80ms
+[LED] round=1 step=PB6 delay=80ms
+[LED] round=1 step=PB7 delay=80ms
+[VERIFY_PASS] LED_Flow round=1 completed (PB0-PB7 ok, delay=80ms)

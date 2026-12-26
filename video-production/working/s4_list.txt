@@ -1,0 +1,5 @@
+file 'D:/Projects/Embedded/video-production/working/s4_seg0.mp4'
+file 'D:/Projects/Embedded/video-production/working/s4_seg1.mp4'
+file 'D:/Projects/Embedded/video-production/working/s4_seg2.mp4'
+file 'D:/Projects/Embedded/video-production/working/s4_seg3.mp4'
+file 'D:/Projects/Embedded/video-production/working/s4_seg4.mp4'

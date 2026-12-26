@@ -1,0 +1,1 @@
+#define LED_STEP_DELAY_MS        80U

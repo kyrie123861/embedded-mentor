@@ -1,0 +1,48 @@
+<mlt LC_NUMERIC="zh-CN" version="7.0" title="EmbeddedMentor v2.4.8 90s timeline" producer="main_bin">
+  <profile description="HD 1080p 30fps" width="1920" height="1080" progressive="1" sample_aspect_num="1" sample_aspect_den="1" display_aspect_num="16" display_aspect_den="9" frame_rate_num="30" frame_rate_den="1" colorspace="709"/>
+  <producer id="producer0" in="00:00:00.000" out="00:00:05.999">
+    <property name="resource">../out/clip_s0.mp4</property>
+    <property name="mlt_service">avformat-novalidate</property>
+  </producer>
+  <producer id="producer1" in="00:00:00.000" out="00:00:07.999">
+    <property name="resource">../out/clip_s1.mp4</property>
+    <property name="mlt_service">avformat-novalidate</property>
+  </producer>
+  <producer id="producer2" in="00:00:00.000" out="00:00:15.999">
+    <property name="resource">../out/clip_s2.mp4</property>
+    <property name="mlt_service">avformat-novalidate</property>
+  </producer>
+  <producer id="producer3" in="00:00:00.000" out="00:00:09.999">
+    <property name="resource">../out/clip_s3.mp4</property>
+    <property name="mlt_service">avformat-novalidate</property>
+  </producer>
+  <producer id="producer4" in="00:00:00.000" out="00:00:09.999">
+    <property name="resource">../out/clip_s4.mp4</property>
+    <property name="mlt_service">avformat-novalidate</property>
+  </producer>
+  <producer id="producer5" in="00:00:00.000" out="00:00:11.999">
+    <property name="resource">../out/clip_s5.mp4</property>
+    <property name="mlt_service">avformat-novalidate</property>
+  </producer>
+  <producer id="producer6" in="00:00:00.000" out="00:00:13.999">
+    <property name="resource">../out/clip_s6.mp4</property>
+    <property name="mlt_service">avformat-novalidate</property>
+  </producer>
+  <producer id="producer7" in="00:00:00.000" out="00:00:13.932">
+    <property name="resource">../out/clip_s7.mp4</property>
+    <property name="mlt_service">avformat-novalidate</property>
+  </producer>
+  <playlist id="playlist0">
+    <entry producer="producer0" in="00:00:00.000" out="00:00:05.999"/>
+    <entry producer="producer1" in="00:00:00.000" out="00:00:07.999"/>
+    <entry producer="producer2" in="00:00:00.000" out="00:00:15.999"/>
+    <entry producer="producer3" in="00:00:00.000" out="00:00:09.999"/>
+    <entry producer="producer4" in="00:00:00.000" out="00:00:09.999"/>
+    <entry producer="producer5" in="00:00:00.000" out="00:00:11.999"/>
+    <entry producer="producer6" in="00:00:00.000" out="00:00:13.999"/>
+    <entry producer="producer7" in="00:00:00.000" out="00:00:13.932"/>
+  </playlist>
+  <tractor id="tractor0" title="EmbeddedMentor 90s" in="00:00:00.000" out="00:01:29.899">
+    <track producer="playlist0"/>
+  </tractor>
+</mlt>

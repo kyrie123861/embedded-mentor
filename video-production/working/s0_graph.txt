@@ -1,0 +1,1 @@
+[0:v]fade=t=in:st=0:d=0.5,drawtext=fontfile=msyhbd.ttc:fontsize=84:fontcolor=0x1A1A1A:x=470:y=420:textfile=txt_2.txt,drawtext=fontfile=msyhbd.ttc:fontsize=34:fontcolor=0xE8862C:x=470:y=552:textfile=txt_3.txt[v]

@@ -1,0 +1,34 @@
+# ---- 隐私/版权：不上传 ----
+# 应用数据备份（含供应商配置等个人信息）
+backup/
+# 含未打码「测试」供应商接口地址的原始素材（成片中已模糊）
+takes/s6_assets.mp4
+takes/s6b_settings.mp4
+# Microsoft 版权字体（本地 drawtext 用，禁止再分发）
+working/msyhbd.ttc
+
+# ---- 废弃彩排素材（成片未引用）----
+takes/s0_launch.mp4
+takes/s1_import.mp4
+takes/s1_v2.mp4
+takes/s1_v3.mp4
+takes/s2_build.mp4
+takes/s2_final.mp4
+takes/s2_v2.mp4
+takes/s2_v3.mp4
+takes/s3_chat.mp4
+
+# ---- 可再生成的中间产物 ----
+working/s*_seg*.mp4
+working/s*_cat.mp4
+working/s*_blur.mp4
+working/s*_pad.mp4
+working/s7_cuts.mp4
+working/s7_card.mp4
+working/final_silent.mp4
+working/ffmpeg_test.mp4
+working/*.png
+working/txt_*.txt
+working/uia_value.txt
+working/rec.pid
+working/winstate.json

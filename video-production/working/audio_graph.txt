@@ -1,0 +1,1 @@
+[1:a]adelay=400:all=1[v0];[2:a]adelay=6300:all=1[v1];[3:a]adelay=14300:all=1[v2];[4:a]adelay=30300:all=1[v3];[5:a]adelay=40300:all=1[v4];[6:a]adelay=50300:all=1[v5];[7:a]adelay=62300:all=1[v6];[8:a]adelay=76300:all=1[v7];[9:a]atrim=0:90,volume=0.16,afade=t=in:st=0:d=1.5,afade=t=out:st=87:d=3[bg];[v0][v1][v2][v3][v4][v5][v6][v7][bg]amix=inputs=9:duration=longest:normalize=0[ao]

@@ -1,0 +1,1 @@
+split[a][b];[b]crop=320:100:1290:225,boxblur=14[bl];[a][bl]overlay=1290:225:enable='between(t,7.5,14)'[v]

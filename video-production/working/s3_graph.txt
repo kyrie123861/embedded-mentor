@@ -1,0 +1,1 @@
+[0:v]drawtext=fontfile=msyhbd.ttc:fontsize=30:fontcolor=0xE8862C:x=1548:y=1004:textfile=txt_6.txt:box=1:boxcolor=0x1A1A1ACC:boxborderw=10[v]

@@ -1,0 +1,1 @@
+﻿上电先输出 [BOOT_OK] MCU=STM32F103C8T6 SYSCLK=72MHz USART1=115200 头部日志；随后循环输出 [LED] round=1 step=PB0..PB7 delay=150ms，每轮结束输出 [VERIFY_PASS] 验收日志。
