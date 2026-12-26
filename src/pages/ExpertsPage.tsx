@@ -1,38 +1,63 @@
-import { useState } from "react";
-import { CheckCircle2, GitFork, KeyRound, Send } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  CheckCircle2,
+  GitFork,
+  KeyRound,
+  Lock,
+  Send,
+  Sparkles,
+  Unlock,
+} from "lucide-react";
+import { MarkdownRenderer } from "@/components/common/MarkdownRenderer";
+import { resolveEffectiveProvider, resolveExpertForPrompt } from "@/lib/expertRouter";
 import { askExpertAgent, EXPERT_META } from "@/lib/llm";
 import { useAppStore } from "@/store/useAppStore";
 import type { ExpertRole } from "@/types/models";
 
 const EXPERT_ROLES: ExpertRole[] = ["hardware", "firmware", "linux-ros", "testing"];
 
-function renderInlineMarkdown(text: string) {
-  const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
-  return parts.map((part, i) => {
-    if (part.startsWith("**") && part.endsWith("**")) {
-      return (
-        <strong key={i} className="font-semibold text-[var(--text-primary)]">
-          {part.slice(2, -2)}
-        </strong>
-      );
-    }
-    if (part.startsWith("`") && part.endsWith("`")) {
-      return (
-        <code
-          key={i}
-          className="font-mono-data rounded-[2px] bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[13px]"
-        >
-          {part.slice(1, -1)}
-        </code>
-      );
-    }
-    return <span key={i}>{part}</span>;
-  });
+const EXPERT_BADGE_STYLE: Record<
+  ExpertRole,
+  { short: string; mention: string; colorVar: string; softVar: string }
+> = {
+  hardware: {
+    short: "硬件专家",
+    mention: "@硬件",
+    colorVar: "var(--status-warn)",
+    softVar: "var(--status-warn-soft)",
+  },
+  firmware: {
+    short: "固件专家",
+    mention: "@固件",
+    colorVar: "var(--accent)",
+    softVar: "var(--accent-soft)",
+  },
+  "linux-ros": {
+    short: "Linux-ROS 专家",
+    mention: "@Linux",
+    colorVar: "var(--status-pass)",
+    softVar: "var(--status-pass-soft)",
+  },
+  testing: {
+    short: "测试验证专家",
+    mention: "@测试",
+    colorVar: "var(--text-primary)",
+    softVar: "var(--bg-subtle)",
+  },
+};
+
+function routeSourceLabel(source?: "auto" | "mention" | "locked"): string {
+  switch (source) {
+    case "mention":
+      return "@指定";
+    case "locked":
+      return "已锁定";
+    default:
+      return "自动路由";
+  }
 }
 
 export function ExpertsPage() {
-  const activeExpert = useAppStore((s) => s.activeExpert);
-  const setActiveExpert = useAppStore((s) => s.setActiveExpert);
   const messages = useAppStore((s) => s.messages);
   const addChatMessage = useAppStore((s) => s.addChatMessage);
   const confirmMessageUnderstanding = useAppStore((s) => s.confirmMessageUnderstanding);
@@ -54,10 +79,42 @@ export function ExpertsPage() {
   const setSettingsTab = useAppStore((s) => s.setSettingsTab);
   const enableLocalOllama = useAppStore((s) => s.enableLocalOllama);
 
+  // 默认单对话框自动路由（lockedRole === null）；支持点击锁定或用 @ 临时指定
+  const [lockedRole, setLockedRole] = useState<ExpertRole | null>(null);
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
+  const [streamingContent, setStreamingContent] = useState("");
+  const [streamingRole, setStreamingRole] = useState<ExpertRole>("firmware");
+  const [streamingRouteSource, setStreamingRouteSource] = useState<"auto" | "mention" | "locked">("auto");
+  const [streamingProviderName, setStreamingProviderName] = useState("");
+  const chatEndRef = useRef<HTMLDivElement | null>(null);
 
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: "auto" });
+  }, [messages.length, streamingContent]);
+
+  const activeProject = projects.find((p) => p.id === activeProjectId);
   const hasConfiguredModel = providers.some((p) => p.hasKey);
+
+  // 实时预览当前输入将被路由到哪个专家及哪个有效供应商
+  const previewRoute = useMemo(() => {
+    if (!input.trim()) {
+      return lockedRole
+        ? { role: lockedRole, source: "locked" as const, reason: "已手动锁定该专家视角" }
+        : null;
+    }
+    return resolveExpertForPrompt(input, {
+      lockedRole,
+      projectType: activeProject?.projectType,
+    });
+  }, [input, lockedRole, activeProject?.projectType]);
+
+  const headerRole: ExpertRole = previewRoute?.role ?? lockedRole ?? "firmware";
+  const headerResolved = useMemo(
+    () => resolveEffectiveProvider(providers, expertModelOverrides, headerRole),
+    [providers, expertModelOverrides, headerRole]
+  );
+
   if (!hasConfiguredModel) {
     return (
       <div className="mx-auto max-w-[1040px] space-y-6">
@@ -68,7 +125,7 @@ export function ExpertsPage() {
           <KeyRound className="h-6 w-6 text-[var(--accent)]" />
           <h2 className="section-title m-0">尚未配置大模型供应商</h2>
           <p className="max-w-xl text-[14px] text-[var(--text-secondary)]">
-            配置你的模型 API Key（如 DeepSeek、通义千问、智谱、OpenAI、Claude），或启用本机 Ollama 后，即可开启带板卡上下文与知识库溯源的四专家实时诊断。
+            配置你的模型 API Key（或添加带 Key 的自定义供应商，或启用本机 Ollama）后，即可开启单对话框自动路由四专家实时诊断。
           </p>
           <div className="flex flex-wrap gap-3 pt-1">
             <button
@@ -89,229 +146,385 @@ export function ExpertsPage() {
     );
   }
 
-  const activeProject = projects.find((p) => p.id === activeProjectId);
-  const overrideProviderId = expertModelOverrides[activeExpert];
-  const effectiveProvider =
-    providers.find((p) => p.id === overrideProviderId) ??
-    providers.find((p) => p.isPrimary) ??
-    providers[0];
-
   const handleSend = async (customPrompt?: string) => {
-    const prompt = (customPrompt ?? input).trim();
-    if (!prompt || sending) return;
+    const rawPrompt = (customPrompt ?? input).trim();
+    if (!rawPrompt || sending) return;
+
+    const routed = resolveExpertForPrompt(rawPrompt, {
+      lockedRole,
+      projectType: activeProject?.projectType,
+    });
+    const resolvedProv = resolveEffectiveProvider(
+      providers,
+      expertModelOverrides,
+      routed.role
+    );
+    const effectiveProvider = resolvedProv.provider ?? providers[0];
 
     addChatMessage({
       role: "user",
-      expertRole: activeExpert,
-      content: prompt,
+      expertRole: routed.role,
+      content: rawPrompt,
+      routeSource: routed.source,
+      routeReason: routed.reason,
     });
     if (!customPrompt) setInput("");
     setSending(true);
+    setStreamingContent("");
+    setStreamingRole(routed.role);
+    setStreamingRouteSource(routed.source);
+    setStreamingProviderName(
+      `${effectiveProvider.name} (${effectiveProvider.model})`
+    );
 
-    const weakNodes = [...knowledgeNodes]
-      .sort((a, b) => a.masteryScore - b.masteryScore)
-      .slice(0, 4);
+    try {
+      const weakNodes = [...knowledgeNodes]
+        .sort((a, b) => a.masteryScore - b.masteryScore)
+        .slice(0, 4);
 
-    const res = await askExpertAgent({
-      expertRole: activeExpert,
-      userPrompt: prompt,
-      provider: effectiveProvider,
-      context: {
-        project: activeProject,
-        activeFileName: activeEditorFile,
-        activeFileSnippet: activeEditorSnippet,
-        recentBuildOutput,
-        devices,
-        recentBugs: bugs,
-        weakNodes,
-        knowledgeDocs,
-      },
-    });
-
-    if (res.tokensUsed > 0) {
-      recordTokenUsage(effectiveProvider.id, effectiveProvider.model, res.tokensUsed);
-    }
-
-    // 对标 DeepTutor：故障类问答自动沉淀结构化记录进 Bug 图谱
-    const isFaultQuestion =
-      /fault|hardfault|crash|error|busy|timeout|报错|死锁|崩溃|丢帧|复位|溢出/i.test(prompt);
-    let autoSaved = false;
-    if (isFaultQuestion && activeProject) {
-      addBug({
-        projectId: activeProject.id,
-        title: `专家诊断：${prompt.slice(0, 28)}`,
-        symptom: prompt,
-        logEvidence: activeEditorFile ? `关联文件：${activeEditorFile}` : "专家对话自动沉淀",
-        rootCause: res.understandingPoint,
-        solution: res.citations[0]
-          ? `参照 ${res.citations[0].docTitle} (${res.citations[0].chapter}) 修改并实测验证`
-          : "核对原厂手册并实测寄存器/波形验证",
-        status: "open",
-        recurrenceCount: 1,
-        knowledgeNodeIds: [],
-        manualRef: res.citations[0]?.chapter,
+      const res = await askExpertAgent({
+        expertRole: routed.role,
+        userPrompt: routed.cleanPrompt,
+        provider: effectiveProvider,
+        context: {
+          project: activeProject,
+          activeFileName: activeEditorFile,
+          activeFileSnippet: activeEditorSnippet,
+          recentBuildOutput,
+          devices,
+          recentBugs: bugs,
+          weakNodes,
+          knowledgeDocs,
+        },
+        onDelta: (delta) => {
+          setStreamingContent((prev) => prev + delta);
+        },
       });
-      autoSaved = true;
-    }
 
-    addChatMessage({
-      role: "assistant",
-      expertRole: activeExpert,
-      content: res.content,
-      citations: res.citations,
-      understandingPoint: res.understandingPoint,
-      confirmedUnderstanding: false,
-      savedToGraph: autoSaved,
-      tokensUsed: res.tokensUsed,
+      if (res.tokensUsed > 0) {
+        recordTokenUsage(effectiveProvider.id, effectiveProvider.model, res.tokensUsed);
+      }
+
+      // 对标 DeepTutor：故障类问答自动沉淀结构化记录进错题图谱（仅在模型成功回答时沉淀）
+      const isFaultQuestion =
+        !res.remoteError &&
+        /fault|hardfault|crash|error|busy|timeout|报错|死锁|崩溃|丢帧|复位|溢出/i.test(
+          routed.cleanPrompt
+        );
+      let autoSaved = false;
+      if (isFaultQuestion && activeProject) {
+        addBug({
+          projectId: activeProject.id,
+          title: `专家诊断：${routed.cleanPrompt.slice(0, 28)}`,
+          symptom: routed.cleanPrompt,
+          logEvidence: activeEditorFile ? `关联文件：${activeEditorFile}` : "专家对话自动沉淀",
+          rootCause: res.understandingPoint,
+          solution: res.citations[0]
+            ? `参照 ${res.citations[0].docTitle} (${res.citations[0].chapter}) 修改并实测验证`
+            : "核对原厂手册并实测寄存器/波形验证",
+          status: "open",
+          recurrenceCount: 1,
+          knowledgeNodeIds: [],
+          manualRef: res.citations[0]?.chapter,
+        });
+        autoSaved = true;
+      }
+
+      addChatMessage({
+        role: "assistant",
+        expertRole: routed.role,
+        content: res.content,
+        citations: res.citations,
+        understandingPoint: res.understandingPoint,
+        confirmedUnderstanding: false,
+        savedToGraph: autoSaved,
+        tokensUsed: res.tokensUsed,
+        routeSource: routed.source,
+        routeReason: routed.reason,
+        providerName: `${effectiveProvider.name} · ${effectiveProvider.model}`,
+      });
+    } catch (err) {
+      addChatMessage({
+        role: "assistant",
+        expertRole: routed.role,
+        content: `**专家对话执行异常**：${err instanceof Error ? err.message : String(err)}\n\n请检查模型配置后重试。`,
+        tokensUsed: 0,
+        routeSource: routed.source,
+        routeReason: routed.reason,
+        providerName: `${effectiveProvider.name} · ${effectiveProvider.model}`,
+      });
+    } finally {
+      setStreamingContent("");
+      setSending(false);
+    }
+  };
+
+  const insertMention = (mention: string) => {
+    setInput((prev) => {
+      const stripped = prev.replace(
+        /^@(?:硬件专家|硬件|hw|固件专家|固件|mcu|fw|linux-ros专家|linux-ros|linux专家|ros专家|ros2|ros|linux|上位机|测试验证专家|测试专家|测试|验证|qa)\b[\s:：,，]*/i,
+        ""
+      );
+      return `${mention} ${stripped}`;
     });
-    setSending(false);
   };
 
   return (
-    <div className="mx-auto flex h-[calc(100vh-140px)] max-w-[1040px] flex-col gap-6">
-      {/* 标题与四专家切换 */}
+    <div className="mx-auto flex h-[calc(100vh-140px)] max-w-[1040px] flex-col gap-5">
+      {/* 标题与单对话框自动路由 / 手动锁定栏 */}
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-default)] pb-4">
         <div>
           <h1 className="page-title m-0">专家对话</h1>
           <p className="mt-1 font-mono-data text-[13px] text-[var(--text-secondary)]">
-            已注入板卡上下文：{activeProject ? `${activeProject.profile.chip.split(" ")[0]} · ${activeProject.profile.serialPort}` : "未选工程"}
-            {activeEditorFile ? ` · ${activeEditorFile}` : ""} · {effectiveProvider.name}
+            已注入上下文：
+            {activeProject
+              ? `${activeProject.profile.chip.split(" ")[0]} · ${activeProject.profile.serialPort || "未指定串口"}`
+              : "未选工程"}
+            {activeEditorFile ? ` · ${activeEditorFile}` : ""} ·{" "}
+            {headerResolved.provider
+              ? `${headerResolved.provider.name}（${headerResolved.provider.model}）${
+                  headerResolved.isFallback ? " · 自动回退" : ""
+                }`
+              : "未配置模型"}
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            onClick={() => setLockedRole(null)}
+            className={
+              lockedRole === null
+                ? "btn-secondary !border-[var(--accent)] !bg-[var(--accent-soft)] !text-[var(--accent)]"
+                : "btn-ghost"
+            }
+            title="根据问题内容自动切换硬件/固件/Linux-ROS/测试专家"
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            <span>自动路由</span>
+          </button>
+
           {EXPERT_ROLES.map((role) => {
             const meta = EXPERT_META[role];
-            const active = activeExpert === role;
+            const isLocked = lockedRole === role;
             return (
               <button
                 key={role}
-                onClick={() => setActiveExpert(role)}
+                onClick={() => setLockedRole(isLocked ? null : role)}
+                title={isLocked ? "点击解锁恢复自动路由" : `锁定使用「${meta.name}」`}
                 className={
-                  active
+                  isLocked
                     ? "btn-secondary !border-[var(--accent)] !bg-[var(--accent-soft)] !text-[var(--accent)]"
-                    : "btn-secondary"
+                    : "btn-ghost"
                 }
               >
-                {meta.name}
+                {isLocked ? (
+                  <Lock className="h-3.5 w-3.5" />
+                ) : (
+                  <Unlock className="h-3 w-3 opacity-60" />
+                )}
+                <span>{meta.name}</span>
               </button>
             );
           })}
         </div>
       </div>
 
-      {/* 对话主区：单卡片，内部用分隔线区分每条消息，支持空状态 */}
-      <section className="blueprint-card flex-1 divide-y divide-[var(--border-default)] overflow-y-auto px-5">
+      {/* 对话主区：单对话流，按消息标注真实专家徽标 */}
+      <section className="blueprint-card flex-1 divide-y divide-[var(--border-subtle)] overflow-y-auto px-6">
         {messages.length === 0 ? (
-          <div className="flex h-full flex-col items-start justify-center gap-2 py-10 text-[14px] text-[var(--text-secondary)]">
-            <div className="sub-title">开始与「{EXPERT_META[activeExpert].name}」对话</div>
-            <p>
-              当前上下文：{activeProject ? `${activeProject.name}（${activeProject.profile.chip}）` : "尚未创建项目"}。直接描述报错现象或粘贴串口日志，回答将自动引用本地知识库出处。
+          <div className="flex h-full flex-col items-start justify-center gap-2 py-10 text-[14.5px] leading-relaxed text-[var(--text-secondary)]">
+            <div className="sub-title">
+              {lockedRole
+                ? `已锁定「${EXPERT_META[lockedRole].name}」视角`
+                : "单对话框智能路由已就绪"}
+            </div>
+            <p className="max-w-[66ch]">
+              直接描述问题或粘贴日志，系统会自动匹配最合适的专家（硬件 / 固件 / Linux-ROS / 测试验证）并在每条回复标注专家徽标；也可以输入{" "}
+              <span className="font-mono-data text-[var(--accent)]">@硬件 @固件 @Linux @测试</span>{" "}
+              临时指定，或点击右上角锁定某位专家。
             </p>
           </div>
         ) : (
           messages.map((msg) => {
-          const meta = EXPERT_META[msg.expertRole];
-          const isUser = msg.role === "user";
-          return (
-            <div key={msg.id} className="py-5">
-              <div className="mb-2 flex items-center justify-between text-[13px] text-[var(--text-muted)]">
-                <span className="font-semibold text-[var(--text-primary)]">
-                  {isUser ? "我的提问" : meta.name}
-                </span>
-                <span className="font-mono-data">
-                  {msg.tokensUsed ? `${msg.tokensUsed} tok` : "离线知识库"}
-                </span>
-              </div>
-
-              <div className="whitespace-pre-wrap text-[14px] leading-relaxed text-[var(--text-primary)]">
-                {renderInlineMarkdown(msg.content)}
-              </div>
-
-              {/* 出处（无嵌套框，纯缩进列表） */}
-              {msg.citations && msg.citations.length > 0 && (
-                <div className="mt-4 border-l-2 border-[var(--border-default)] pl-4 text-[13px]">
-                  <div className="font-medium text-[var(--text-secondary)]">引用出处</div>
-                  <ul className="mt-1.5 space-y-1 text-[var(--text-secondary)]">
-                    {msg.citations.map((c, idx) => (
-                      <li key={idx}>
-                        <span className="text-[var(--text-primary)]">{c.docTitle}</span>
-                        <span className="font-mono-data ml-2 text-[var(--accent)]">
-                          {c.chapter}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-
-              {/* 理解确认与沉淀（降级为描边/文字按钮） */}
-              {!isUser && msg.understandingPoint && (
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-subtle)] pt-3 text-[13px]">
-                  <span className="flex-1 text-[var(--text-secondary)]">
-                    <strong className="text-[var(--text-primary)]">理解确认：</strong>
-                    {msg.understandingPoint}
-                  </span>
-                  <div className="flex items-center gap-2">
-                    <button
-                      onClick={() => confirmMessageUnderstanding(msg.id)}
-                      disabled={msg.confirmedUnderstanding}
-                      className="btn-secondary"
-                    >
-                      <CheckCircle2 className="h-3.5 w-3.5 text-[var(--status-pass)]" />
-                      <span>{msg.confirmedUnderstanding ? "已确认" : "确认理解"}</span>
-                    </button>
-                    <button
-                      disabled={msg.savedToGraph}
-                      onClick={() => {
-                        if (!activeProject) return;
-                        addBug({
-                          projectId: activeProject.id,
-                          title: `专家诊断沉淀 · ${meta.name}`,
-                          symptom: msg.content.slice(0, 110),
-                          logEvidence: "来自专家对话复盘",
-                          rootCause: msg.understandingPoint || "待进一步实测验证",
-                          solution: "按专家建议完成验证并回归",
-                          status: "open",
-                          recurrenceCount: 1,
-                          knowledgeNodeIds: ["kn-dma"],
-                        });
-                        markMessageSavedToGraph(msg.id);
+            const meta = EXPERT_META[msg.expertRole];
+            const badge = EXPERT_BADGE_STYLE[msg.expertRole];
+            const isUser = msg.role === "user";
+            return (
+              <div
+                key={msg.id}
+                className={`py-6 ${isUser ? "bg-[var(--bg-canvas)]/55 -mx-6 px-6" : ""}`}
+              >
+                <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 text-[13px] text-[var(--text-muted)]">
+                  <span className="flex flex-wrap items-center gap-2 font-semibold text-[var(--text-primary)]">
+                    <span
+                      className="inline-block h-2 w-2 rounded-full"
+                      style={{
+                        backgroundColor: isUser ? "var(--text-muted)" : badge.colorVar,
                       }}
-                      className="btn-ghost"
-                    >
-                      <GitFork className="h-3.5 w-3.5" />
-                      <span>{msg.savedToGraph ? "已入图谱" : "沉淀入图谱"}</span>
-                    </button>
-                  </div>
+                    />
+                    {isUser ? (
+                      <span>我的提问</span>
+                    ) : (
+                      <>
+                        <span
+                          className="rounded-[var(--radius-xs)] px-2 py-0.5 text-[12px] font-semibold"
+                          style={{
+                            color: badge.colorVar,
+                            backgroundColor: badge.softVar,
+                          }}
+                        >
+                          {meta.name}
+                        </span>
+                        <span className="font-mono-data text-[11.5px] font-normal text-[var(--text-muted)]">
+                          {routeSourceLabel(msg.routeSource)}
+                        </span>
+                        {msg.providerName && (
+                          <span className="font-mono-data text-[11.5px] font-normal text-[var(--text-muted)]">
+                            · {msg.providerName}
+                          </span>
+                        )}
+                      </>
+                    )}
+                  </span>
+                  <span className="font-mono-data text-[12px]">
+                    {msg.tokensUsed ? `${msg.tokensUsed} tok` : isUser ? "" : "离线知识库"}
+                  </span>
                 </div>
-              )}
-            </div>
-          );
-        })
+
+                <MarkdownRenderer content={msg.content} />
+
+                {msg.citations && msg.citations.length > 0 && (
+                  <div className="mt-4 border-l-2 border-[var(--border-default)] pl-4 text-[13px]">
+                    <div className="font-medium text-[var(--text-secondary)]">引用出处</div>
+                    <ul className="mt-1.5 space-y-1 text-[var(--text-secondary)]">
+                      {msg.citations.map((c, idx) => (
+                        <li key={idx}>
+                          <span className="text-[var(--text-primary)]">{c.docTitle}</span>
+                          <span className="font-mono-data ml-2 text-[var(--accent)]">
+                            {c.chapter}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {!isUser && msg.understandingPoint && (
+                  <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-subtle)] pt-3 text-[13px]">
+                    <span className="flex-1 text-[var(--text-secondary)]">
+                      <strong className="text-[var(--text-primary)]">理解确认：</strong>
+                      {msg.understandingPoint}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        onClick={() => confirmMessageUnderstanding(msg.id)}
+                        disabled={msg.confirmedUnderstanding}
+                        className="btn-secondary"
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5 text-[var(--status-pass)]" />
+                        <span>{msg.confirmedUnderstanding ? "已确认" : "确认理解"}</span>
+                      </button>
+                      <button
+                        disabled={msg.savedToGraph}
+                        onClick={() => {
+                          if (!activeProject) return;
+                          addBug({
+                            projectId: activeProject.id,
+                            title: `专家诊断沉淀 · ${meta.name}`,
+                            symptom: msg.content.slice(0, 110),
+                            logEvidence: "来自专家对话复盘",
+                            rootCause: msg.understandingPoint || "待进一步实测验证",
+                            solution: "按专家建议完成验证并回归",
+                            status: "open",
+                            recurrenceCount: 1,
+                            knowledgeNodeIds: ["kn-dma"],
+                          });
+                          markMessageSavedToGraph(msg.id);
+                        }}
+                        className="btn-ghost"
+                      >
+                        <GitFork className="h-3.5 w-3.5" />
+                        <span>{msg.savedToGraph ? "已入图谱" : "沉淀入图谱"}</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })
         )}
+
+        {/* 实时 SSE 流式输出占位区 */}
+        {sending && (
+          <div className="py-6">
+            <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 text-[13px] text-[var(--text-muted)]">
+              <span className="flex items-center gap-2 font-semibold text-[var(--text-primary)]">
+                <span className="inline-block h-2 w-2 animate-pulse rounded-full bg-[var(--accent)]" />
+                <span
+                  className="rounded-[var(--radius-xs)] px-2 py-0.5 text-[12px] font-semibold"
+                  style={{
+                    color: EXPERT_BADGE_STYLE[streamingRole].colorVar,
+                    backgroundColor: EXPERT_BADGE_STYLE[streamingRole].softVar,
+                  }}
+                >
+                  {EXPERT_META[streamingRole].name}
+                </span>
+                <span className="font-mono-data text-[11.5px] font-normal text-[var(--text-muted)]">
+                  {routeSourceLabel(streamingRouteSource)}
+                </span>
+              </span>
+              <span className="font-mono-data text-[12px] text-[var(--accent)]">
+                后端流式接收中 · {streamingProviderName}
+              </span>
+            </div>
+            {streamingContent ? (
+              <MarkdownRenderer content={streamingContent} />
+            ) : (
+              <p className="text-[14px] text-[var(--text-muted)]">
+                正在通过 Rust 后端连接「{streamingProviderName}」并生成回答...
+              </p>
+            )}
+          </div>
+        )}
+        <div ref={chatEndRef} />
       </section>
 
-      {/* 输入栏：全页唯一橙色主按钮「发送」 */}
+      {/* 输入栏：支持快捷 @ 指定、路由实时预览与示例提问 */}
       <section className="blueprint-card space-y-3 p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[12.5px]">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[var(--text-muted)]">快捷指定：</span>
+            {EXPERT_ROLES.map((role) => (
+              <button
+                key={role}
+                type="button"
+                onClick={() => insertMention(EXPERT_BADGE_STYLE[role].mention)}
+                className="btn-ghost !px-2 !py-0.5 font-mono-data text-[12px]"
+              >
+                {EXPERT_BADGE_STYLE[role].mention}
+              </button>
+            ))}
+          </div>
+          {previewRoute && (
+            <span className="font-mono-data text-[12px] text-[var(--accent)]">
+              将路由至：{EXPERT_META[previewRoute.role].name}（
+              {routeSourceLabel(previewRoute.source)}）
+            </span>
+          )}
+        </div>
+
         <div className="flex flex-wrap gap-2">
-          {(activeProject?.profile.chip.toLowerCase().includes("esp32")
-            ? [
-                "ESP32 Guru Meditation LoadProhibited 如何定位源码行？",
-                "ESP32-S3 UART / I2C 引脚配置与上拉有哪些坑？",
-                "如何给我的 ESP32 项目设计 60 秒串口自检用例？",
-              ]
-            : [
-                "如何根据串口崩溃日志快速定位源码行与根因？",
-                "I2C 设备复位后总线卡死如何做 Bus Clear 恢复？",
-                "如何设计可机器判卷的串口验收日志标志？",
-              ]
-          ).map((q) => (
-            <button key={q} onClick={() => handleSend(q)} className="btn-ghost !px-2 !py-1">
+          {[
+            "I2C 上拉电阻怎么选？3.3V 和 5V 电平转换要注意什么？",
+            "STM32 串口 DMA 循环接收配合 IDLE 中断如何防丢帧？",
+            "如何给串口协议设计边界测试用例和机器判卷验收方案？",
+          ].map((q) => (
+            <button key={q} onClick={() => void handleSend(q)} className="btn-ghost !px-2 !py-1 text-[12.5px]">
               {q}
             </button>
           ))}
         </div>
+
         <div className="flex gap-3">
           <input
             value={input}
@@ -322,7 +535,11 @@ export function ExpertsPage() {
                 void handleSend();
               }
             }}
-            placeholder={`向「${EXPERT_META[activeExpert].name}」提问或粘贴串口日志...`}
+            placeholder={
+              lockedRole
+                ? `已锁定「${EXPERT_META[lockedRole].name}」· 输入问题或用 @硬件/@固件/@Linux/@测试 临时切换...`
+                : "直接提问（自动匹配最合适专家），或输入 @硬件 / @固件 / @Linux / @测试 临时指定..."
+            }
             className="flex-1 rounded-[var(--radius-xs)] border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3.5 py-2 text-[14px]"
           />
           <button

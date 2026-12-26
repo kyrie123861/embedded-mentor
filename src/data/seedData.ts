@@ -1,3 +1,4 @@
+import openSourceKnowledgeRaw from "@/data/openSourceKnowledge.json";
 import type {
   DrillExercise,
   HardwareStatus,
@@ -151,123 +152,99 @@ export const INITIAL_PROVIDERS: ProviderConfig[] = [
   },
 ];
 
-export const INITIAL_KNOWLEDGE_DOCS: KnowledgeDoc[] = [
-  {
-    id: "doc-hardfault",
-    title: "ARM Cortex-M HardFault 故障寄存器速查",
-    layer: "public",
-    category: "错误码与崩溃",
-    chapter: "ARM Cortex-M3/M4 TRM · §4.3 CFSR / HFSR / BFAR",
-    content:
-      "HardFault 触发后优先读取 SCB->HFSR (0xE000ED2C) 与 SCB->CFSR (0xE000ED28)。\n" +
-      "- HFSR[30] FORCED=1：表示由 MemManage/BusFault/UsageFault 升级而来，必须继续查看 CFSR。\n" +
-      "- CFSR[15:8] BFSR (BusFault)：bit1 PRECISERR=1 表示精确数据总线错误，此时若 bit7 BFARVALID=1，SCB->BFAR (0xE000ED38) 即为触发访问违例的精确地址（如 0x00000008 多为空指针成员解引用）。\n" +
-      "- CFSR[31:16] UFSR (UsageFault)：bit9 DIVBYZERO 除零，bit8 UNALIGNED 非对齐访问，bit0 UNDEFINSTR 非法指令。\n" +
-      "- 配合异常入栈帧（R0-R3, R12, LR, PC, xPSR）中的 PC 地址使用 arm-none-eabi-addr2line -e firmware.elf -a -f <PC> 可直接映射至源码文件与行号。",
-    license: "Apache-2.0 / CMSIS 公开资料整理",
-    version: "2026.12.1",
-    tags: ["HardFault", "CFSR", "HFSR", "BFAR", "PRECISERR", "Cortex-M", "空指针"],
-  },
-  {
-    id: "doc-uart-dma",
-    title: "UART 空闲中断 (IDLE) + DMA 环形缓冲防踩坑指南",
-    layer: "public",
-    category: "外设范例",
-    chapter: "STM32F10xxx RM0008 · §13.3 DMA & §27.3 USART",
-    content:
-      "高速不定长串口帧接收推荐使用 DMA 循环模式（Circular）配合 USART IDLE 空闲中断：\n" +
-      "1. 写指针计算：write_pos = BUF_SIZE - __HAL_DMA_GET_COUNTER(huart->hdmarx)。\n" +
-      "2. 必须处理回绕情况：当 write_pos < read_pos 时分两段拷贝（[read_pos, BUF_SIZE) 与 [0, write_pos)），严禁直接线性指针偏移越界。\n" +
-      "3. 中断与主循环并发：读取 write_pos 时需短临界区保护或采用单生产者单消费者无锁原子索引，防止半帧解析或传入 NULL 帧指针。\n" +
-      "4. STM32F1 清除 IDLE 标志顺序：先读 SR 再读 DR（HAL 库可调用 __HAL_UART_CLEAR_IDLEFLAG）。",
-    license: "CC-BY-4.0 自建种子库",
-    version: "2026.12.1",
-    tags: ["UART", "USART", "DMA", "IDLE", "环形缓冲", "丢帧", "STM32"],
-  },
-  {
-    id: "doc-i2c-lock",
-    title: "I2C 协议时序与总线死锁 (SDA 卡低) 排查树",
-    layer: "public",
-    category: "协议速查",
-    chapter: "I2C-bus Specification UM10204 · §3.1.16 Bus Clear",
-    content:
-      "I2C 为开漏输出总线，SDA/SCL 必须外接上拉电阻（3.3V 400kHz 常用 2.2kΩ~4.7kΩ）。\n" +
-      "常见死锁场景：主机在从机发送数据低电平位期间发生复位，从机持续拉低 SDA 等待后续 SCL 脉冲，导致主机 HAL_I2C 始终报 HAL_BUSY。\n" +
-      "标准恢复流程（Bus Clear）：初始化 I2C 外设前，先将 SCL/SDA 设为 GPIO 开漏输出，输出 9 个 SCL 时钟脉冲，检测 SDA 释放为高电平后发送一个 STOP 条件，再切回 I2C 复用功能。",
-    license: "CC-BY-4.0 自建种子库",
-    version: "2026.12.1",
-    tags: ["I2C", "HAL_BUSY", "死锁", "上拉电阻", "SDA"],
-  },
-  {
-    id: "doc-watchdog-brownout",
-    title: "看门狗复位 (IWDG)、掉电 (Brownout) 与栈溢出诊断",
-    layer: "public",
-    category: "错误码与崩溃",
-    chapter: "嵌入式可靠性调试手册 · §2.4 复位源判定",
-    content:
-      "上电第一步应读取 RCC->CSR 复位标志并打印：\n" +
-      "- IWDGRSTF：独立看门狗超时，多因死循环、阻塞式 HAL_Delay 在高优先级中断调用或外设卡死。\n" +
-      "- BORRSTF / PORRSTF：电源跌落掉电，常见于大电流负载启动瞬间拉垮 5V/3.3V 轨，需在电源入口加 470uF 电解 + 100nF 陶瓷退耦电容。\n" +
-      "- 栈溢出特征：局部变量被静默篡改或返回地址异常跳入 HardFault；可在 FreeRTOS 开启 configCHECK_FOR_STACK_OVERFLOW=2 或在裸机填充 0xA5A5A5A5 水位线检测。",
-    license: "CC-BY-4.0 自建种子库",
-    version: "2026.12.1",
-    tags: ["Watchdog", "IWDG", "Brownout", "掉电", "栈溢出", "RCC"],
-  },
-  {
-    id: "doc-ros2-tf",
-    title: "ROS 2 TF2 坐标变换与传感器时间戳同步要点",
-    layer: "public",
-    category: "调试方法论",
-    chapter: "ROS 2 Humble Documentation · tf2 & Navigation2",
-    content:
-      "Nav2 报错 Extrapolation Error looking up robot pose 通常源于两类原因：\n" +
-      "1. /scan 与 /odom 时间戳不同源（例如串口数据到达上位机时延迟抖动超过 transform_tolerance）。\n" +
-      "2. 静态变换 base_link -> laser_frame 未发布或周期过慢。\n" +
-      "排查命令：ros2 run tf2_tools view_frames 检查树连通性；ros2 topic delay /scan 与 /odom 对比时间戳偏移。",
-    license: "Apache-2.0 / ROS 2 Docs 摘要",
-    version: "2026.12.1",
-    tags: ["ROS2", "TF2", "Nav2", "Extrapolation", "时间戳"],
-  },
+const OPEN_SOURCE_DOCS = openSourceKnowledgeRaw as KnowledgeDoc[];
+
+const VENDOR_MANUAL_INDEX_DOCS: KnowledgeDoc[] = [
   {
     id: "doc-manual-stm32",
-    title: "STM32F103xx 参考手册 (RM0008) 官方索引",
+    title: "STM32F103xx / STM32F4xx 参考手册 (RM0008 / RM0090) 示例索引",
     layer: "manual-index",
     category: "芯片手册索引",
-    chapter: "ST 官方手册索引 · §9 GPIO / §10 NVIC / §13 DMA / §14 TIM / §27 USART",
+    chapter: "ST 官方手册示例索引 · GPIO / NVIC / DMA / TIM / I2C / USART",
     content:
-      "芯片系列：STM32F101/102/103/105/107。\n" +
-      "高频章节索引：\n- §9 通用和复用功能 I/O (GPIO/AFIO)\n- §10 中断和事件 (NVIC/EXTI)\n- §13 DMA 控制器\n- §14 高级控制定时器 (TIM1/TIM8)\n- §26 I2C 接口\n- §27 通用同步异步收发器 (USART)\n提示：版权归 STMicroelectronics 所有，点击下方官方入口下载 PDF 后可导入个人知识层。",
+      "芯片系列：STM32F10x / STM32F4xx（ARM Cortex-M3 / M4 常见 MCU）。\n\n高频章节导航：\n- GPIO / AFIO 复用功能配置与时钟门控（RCC）\n- NVIC 嵌套向量中断控制器与 EXTI 外部中断\n- DMA 控制器（通道/流映射、循环模式、半传输/传输完成中断）\n- 通用/高级定时器（TIM PWM、输入捕获、编码器接口）\n- I2C / SPI / USART 寄存器与总线异常恢复\n\n提示：本条目为常见芯片手册示例索引，版权归 STMicroelectronics 所有。请点击下方官方入口下载 PDF 后，在右上角点击「导入 PDF 手册」进行本地按页切分索引。",
     sourceUrl: "https://www.st.com/resource/en/reference_manual/rm0008-stm32f101xx-stm32f102xx-stm32f103xx-stm32f105xx-and-stm32f107xx-advanced-armbased-32bit-mcus-stmicroelectronics.pdf",
+    sourceRepo: "STMicroelectronics 官方手册索引",
     license: "厂商版权（仅索引与官方链接）",
     version: "Rev 21",
-    tags: ["STM32", "RM0008", "手册", "ST"],
+    chipFamily: "STM32/Cortex-M",
+    peripheral: "DMA",
+    protocol: "UART/I2C/SPI",
+    tags: ["STM32", "RM0008", "RM0090", "DMA", "DMA 中断", "TIM", "USART", "手册", "ST"],
   },
   {
     id: "doc-manual-esp32",
-    title: "ESP32-S3 技术参考手册 & ESP-IDF 指南索引",
+    title: "ESP32 / ESP32-S3 技术参考手册 (TRM) 示例索引",
     layer: "manual-index",
     category: "芯片手册索引",
-    chapter: "Espressif 官方文档索引 · GPIO / UART / I2C / Wi-Fi / Partition Table",
+    chapter: "Espressif 官方手册示例索引 · GPIO / UART / I2C / GDMA / Partition Table",
     content:
-      "涵盖 ESP32-S3 外设寄存器、FreeRTOS SMP 调度、Guru Meditation Panic 解码、分区表与 OTA 升级。ESP-IDF 文档采用 Apache-2.0 协议。",
+      "芯片系列：ESP32 / ESP32-S3 / ESP32-C3（Wi-Fi + BLE 常见无线 MCU）。\n\n高频章节导航：\n- IO MUX 与 GPIO 矩阵引脚重映射\n- GDMA 通用直接内存访问通道控制器\n- FreeRTOS SMP 双核任务调度与看门狗（TWDT / IWDT）\n- Guru Meditation Panic 回溯与分区表（Partition Table）\n\n提示：本条目为常见芯片手册示例索引，下载官方 PDF 后可直接在本机按页导入索引。",
     sourceUrl: "https://docs.espressif.com/projects/esp-idf/",
-    license: "Apache-2.0 / 厂商索引",
-    version: "IDF v5.x",
-    tags: ["ESP32", "ESP32-S3", "ESP-IDF", "Guru Meditation", "手册"],
+    sourceRepo: "Espressif 官方手册索引",
+    license: "厂商版权（仅索引与官方链接）",
+    version: "TRM v1.x",
+    chipFamily: "ESP32",
+    peripheral: "UART",
+    protocol: "UART/I2C/SPI",
+    tags: ["ESP32", "ESP32-S3", "ESP32-C3", "ESP-IDF", "GDMA", "Guru Meditation", "手册"],
+  },
+  {
+    id: "doc-manual-rp2040",
+    title: "RP2040 / Raspberry Pi Pico 数据手册示例索引",
+    layer: "manual-index",
+    category: "芯片手册索引",
+    chapter: "Raspberry Pi 官方手册示例索引 · Dual Cortex-M0+ / PIO / DMA / UART",
+    content:
+      "芯片系列：RP2040 / RP2350（双核 Cortex-M 常见教学与创客主控）。\n\n高频章节导航：\n- 系统总线、SRAM 分区与 XIP QSPI Flash 启动流程\n- PIO 可编程 I/O 状态机（自定义高速时序协议）\n- 12 通道 DMA 控制器链式触发与中断\n- UART / SPI / I2C / PWM 外设寄存器与 Pico SDK 入口\n\n提示：本条目为常见芯片手册示例索引，请从官方入口获取 PDF 后在本机切分索引。",
+    sourceUrl: "https://datasheets.raspberrypi.com/rp2040/rp2040-datasheet.pdf",
+    sourceRepo: "Raspberry Pi 官方手册索引",
+    license: "厂商版权（仅索引与官方链接）",
+    version: "RP2040 Datasheet",
+    chipFamily: "RP2040/Cortex-M",
+    peripheral: "PIO/DMA",
+    protocol: "UART/I2C/SPI",
+    tags: ["RP2040", "Pico", "PIO", "DMA", "Cortex-M0+", "手册"],
+  },
+  {
+    id: "doc-manual-gd32",
+    title: "GD32F10x / GD32F4xx 用户手册示例索引",
+    layer: "manual-index",
+    category: "芯片手册索引",
+    chapter: "GigaDevice 官方手册示例索引 · 时钟树 / DMA / ADC / CAN / 迁移注意",
+    content:
+      "芯片系列：GD32F103 / GD32F407（国产 Cortex-M 常见主流替代 MCU）。\n\n高频章节导航：\n- RCU 时钟配置与高频主频下的 Flash 等待周期差异\n- DMA 通道请求映射、USART/I2C/SPI 与 bxCAN 总线配置\n- 硬件兼容与软件驱动迁移常见注意事项（复位时序、I2C 时序、ADC 采样周期）\n\n提示：本条目为常见芯片手册示例索引，请从官方入口下载对应型号 PDF 后导入本地索引。",
+    sourceUrl: "https://www.gigadevice.com.cn/product/mcu",
+    sourceRepo: "GigaDevice 官方手册索引",
+    license: "厂商版权（仅索引与官方链接）",
+    version: "User Manual",
+    chipFamily: "GD32/Cortex-M",
+    peripheral: "DMA/CAN",
+    protocol: "UART/I2C/SPI/CAN",
+    tags: ["GD32", "GD32F103", "GD32F407", "Cortex-M", "CAN", "手册"],
   },
   {
     id: "doc-manual-linux-sbc",
-    title: "嵌入式 Linux SBC 与外设总线文档索引",
+    title: "嵌入式 Linux 单板机通用手册示例索引（树莓派 / i.MX6ULL / RK 系列）",
     layer: "manual-index",
     category: "芯片手册索引",
-    chapter: "Linux Kernel Documentation · Device Tree / TTY / I2C / SPI",
+    chapter: "嵌入式 Linux 通用示例索引 · U-Boot / DeviceTree / TTY / 传感器接入",
     content:
-      "涵盖嵌入式 Linux 设备树配置、udev 串口固定别名规则、termios 串口编程与常见传感器协议排查入口。",
-    sourceUrl: "https://docs.kernel.org",
-    license: "GPL-2.0（仅索引与官方链接）",
-    version: "6.x",
-    tags: ["Linux", "DeviceTree", "udev", "UART", "手册"],
+      "适用平台：常见 ARM Cortex-A 嵌入式 Linux 单板机（如 Raspberry Pi、NXP i.MX6ULL、Rockchip RK 系列等，本条目为通用示例索引）。\n\n高频章节导航：\n- U-Boot → Linux Kernel → RootFS 启动链路与设备树（Device Tree）节点配置\n- 串口 TTY（`/dev/ttyS*` / `/dev/ttyUSB*`）权限与 `udev` 持久化规则\n- I2C / SPI / GPIO 字符设备驱动（`gpiod` / `spidev` / `i2c-dev`）\n- 常见外接传感器/激光雷达帧协议解析与 ROS 2 驱动节点接入\n\n提示：请根据自己实际使用的开发板芯片从厂商官网下载 TRM PDF，点击右上角「导入 PDF 手册」生成专属本地页码索引。",
+    sourceUrl: "https://docs.kernel.org/",
+    sourceRepo: "嵌入式 Linux 通用示例索引",
+    license: "仅索引与官方入口（示例模板）",
+    version: "通用示例",
+    chipFamily: "嵌入式Linux",
+    peripheral: "ROS2/传感器",
+    protocol: "UART/ROS2",
+    tags: ["Linux", "DeviceTree", "设备树", "i.MX6ULL", "树莓派", "ROS2", "手册", "示例索引"],
   },
+];
+
+export const INITIAL_KNOWLEDGE_DOCS: KnowledgeDoc[] = [
+  ...OPEN_SOURCE_DOCS,
+  ...VENDOR_MANUAL_INDEX_DOCS,
 ];
 
 /**
@@ -318,7 +295,7 @@ export const BASELINE_ASSESSMENT_DRILLS: DrillExercise[] = [
 
 export const INITIAL_HARDWARE_STATUS: HardwareStatus = {
   serialConnected: false,
-  serialPort: "COM3",
+  serialPort: "",
   baudRate: 115200,
   probeDetected: null,
   sshHost: "",

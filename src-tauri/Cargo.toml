@@ -1,6 +1,6 @@
 [package]
 name = "embedded-mentor"
-version = "1.0.0"
+version = "2.4.8"
 description = "嵌入式项目陪跑导师 — 面向物联网/嵌入式学生的 AI 项目陪跑桌面工作台"
 authors = ["Embedded Mentor Team"]
 edition = "2021"

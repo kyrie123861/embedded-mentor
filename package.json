@@ -1,7 +1,7 @@
 {
   "name": "embedded-mentor",
   "private": true,
-  "version": "1.0.0",
+  "version": "2.4.8",
   "description": "嵌入式项目陪跑导师 — 面向物联网/嵌入式学生的 AI 项目陪跑桌面工作台",
   "type": "module",
   "scripts": {
@@ -18,6 +18,7 @@
     "cmdk": "^1.1.1",
     "lucide-react": "^0.511.0",
     "monaco-editor": "^0.58.0",
+    "pdfjs-dist": "^6.5.438",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "tailwind-merge": "^3.3.0",

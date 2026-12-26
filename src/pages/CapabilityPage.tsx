@@ -1,20 +1,25 @@
 import { useRef, useState } from "react";
-import { Activity, CheckCircle2, HelpCircle, Terminal, XCircle } from "lucide-react";
+import { Activity, CheckCircle2, Cpu, FileCode2, HelpCircle, Terminal, XCircle } from "lucide-react";
 import {
   CapabilityBarList,
   CapabilityTrendChart,
 } from "@/components/charts/CapabilityBarList";
 import { BASELINE_ASSESSMENT_DRILLS } from "@/data/seedData";
+import { DRILL_TYPE_LABEL } from "@/lib/drillGenerator";
 import { formatDueShort, getCardRetrievabilityPct } from "@/lib/fsrsEngine";
 import { useAppStore } from "@/store/useAppStore";
 
 export function CapabilityPage() {
+  const projects = useAppStore((s) => s.projects);
+  const activeProjectId = useAppStore((s) => s.activeProjectId);
   const snapshots = useAppStore((s) => s.capabilitySnapshots);
   const knowledgeNodes = useAppStore((s) => s.knowledgeNodes);
   const reviewLogs = useAppStore((s) => s.reviewLogs);
   const drills = useAppStore((s) => s.drills);
   const submitDrillAnswer = useAppStore((s) => s.submitDrillAnswer);
   const completeBaselineAssessment = useAppStore((s) => s.completeBaselineAssessment);
+
+  const activeProject = projects.find((p) => p.id === activeProjectId) ?? projects[0];
 
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [showHint, setShowHint] = useState<Record<string, boolean>>({});
@@ -46,7 +51,7 @@ export function CapabilityPage() {
     return (
       <div className="mx-auto max-w-[1040px] space-y-6">
         <div className="border-b border-[var(--border-default)] pb-4">
-          <h1 className="page-title m-0">能力画像与攻坚</h1>
+          <h1 className="page-title m-0">能力攻坚</h1>
           <p className="mt-1 text-[14px] text-[var(--text-secondary)]">当前状态：未测评</p>
         </div>
 
@@ -124,7 +129,7 @@ export function CapabilityPage() {
     <div className="mx-auto max-w-[1040px] space-y-6">
       <div className="flex items-end justify-between border-b border-[var(--border-default)] pb-4">
         <div>
-          <h1 className="page-title m-0">能力画像与攻坚</h1>
+          <h1 className="page-title m-0">能力攻坚</h1>
           <p className="mt-1 text-[14px] text-[var(--text-secondary)]">
             维度分 = 该维度 FSRS 知识卡平均保持率（点击维度可筛选下方知识卡与复习历史）
           </p>
@@ -159,12 +164,68 @@ export function CapabilityPage() {
         </section>
       </div>
 
+      {/* 当前工程档案摘要（展示自动提取的芯片 / 外设 / 关键参数） */}
+      {activeProject && (
+        <section className="blueprint-card p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-default)] pb-3">
+            <div className="flex items-center gap-2">
+              <Cpu className="h-4 w-4 text-[var(--accent)]" />
+              <h2 className="section-title m-0">当前工程代码档案 · {activeProject.name}</h2>
+            </div>
+            <span className="font-mono-data text-[12.5px] text-[var(--text-secondary)]">
+              {activeProject.profile.chip} · {activeProject.profile.baudRate} bps
+            </span>
+          </div>
+          <p className="mt-2.5 text-[13.5px] leading-relaxed text-[var(--text-secondary)]">
+            {activeProject.profile.structureSummary}
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2 text-[12.5px]">
+            {activeProject.profile.peripherals.map((p) => (
+              <span
+                key={p}
+                className="font-mono-data rounded-[var(--radius-xs)] border border-[var(--border-default)] bg-[var(--bg-subtle)] px-2 py-0.5 text-[var(--text-primary)]"
+              >
+                {p}
+              </span>
+            ))}
+            {activeProject.profile.keyParams?.clockMHz && (
+              <span className="font-mono-data rounded-[var(--radius-xs)] border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2 py-0.5 text-[var(--accent)]">
+                主频 {activeProject.profile.keyParams.clockMHz}
+              </span>
+            )}
+            {activeProject.profile.keyParams?.timerConfigs?.map((tc) => (
+              <span
+                key={tc}
+                className="font-mono-data rounded-[var(--radius-xs)] border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2 py-0.5 text-[var(--accent)]"
+              >
+                TIM {tc}
+              </span>
+            ))}
+            {activeProject.profile.keyParams?.dmaChannels?.map((dc) => (
+              <span
+                key={dc}
+                className="font-mono-data rounded-[var(--radius-xs)] border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2 py-0.5 text-[var(--accent)]"
+              >
+                {dc}
+              </span>
+            ))}
+          </div>
+        </section>
+      )}
+
       {activeDrill && (
         <section className="blueprint-card p-5">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-default)] pb-4">
-            <h2 className="section-title m-0">薄弱点机器判卷练习</h2>
+            <div>
+              <h2 className="section-title m-0">
+                {activeProject ? "基于工程源码的机器判卷攻坚" : "薄弱点机器判卷练习"}
+              </h2>
+              <p className="mt-0.5 text-[12.5px] text-[var(--text-muted)]">
+                四类题型：预测串口输出 · 代码找茬 · 参数计算 · 波形/时序判读（答对/答错自动喂 FSRS 卡片）
+              </p>
+            </div>
             <div className="flex flex-wrap gap-2">
-              {drills.slice(0, 4).map((d, idx) => (
+              {drills.slice(0, 6).map((d, idx) => (
                 <button
                   key={d.id}
                   onClick={() => {
@@ -177,15 +238,33 @@ export function CapabilityPage() {
                       : "btn-ghost"
                   }
                 >
-                  练习 {idx + 1}：{d.knowledgeNodeName}
+                  {idx + 1}. {DRILL_TYPE_LABEL[d.type]}
                 </button>
               ))}
             </div>
           </div>
 
           <div className="mt-5 space-y-4">
-            <div className="flex items-center justify-between text-[13px] text-[var(--text-secondary)]">
-              <span className="font-mono-data">{activeDrill.manualRef}</span>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[13px] text-[var(--text-secondary)]">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="rounded-[var(--radius-xs)] bg-[var(--accent-soft)] px-2 py-0.5 text-[12px] font-medium text-[var(--accent)]">
+                  {DRILL_TYPE_LABEL[activeDrill.type]}
+                </span>
+                {activeDrill.sourceFile && (
+                  <span className="font-mono-data inline-flex items-center gap-1 rounded-[var(--radius-xs)] border border-[var(--border-default)] bg-[var(--bg-subtle)] px-2 py-0.5 text-[12px] text-[var(--text-primary)]">
+                    <FileCode2 className="h-3.5 w-3.5 text-[var(--accent)]" />
+                    来源文件：{activeDrill.sourceFile}
+                  </span>
+                )}
+                {activeDrill.linkedQuestionId && (
+                  <span className="font-mono-data rounded-[var(--radius-xs)] border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2 py-0.5 text-[12px] text-[var(--accent)]">
+                    错题联动 · {activeDrill.linkedQuestionId}
+                  </span>
+                )}
+                <span className="font-mono-data text-[12.5px] text-[var(--text-muted)]">
+                  知识点：{activeDrill.knowledgeNodeName}
+                </span>
+              </div>
               <span
                 className="font-mono-data"
                 style={{

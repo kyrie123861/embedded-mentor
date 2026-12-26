@@ -16,43 +16,44 @@ interface CrashSignatureRule {
 export const CRASH_SIGNATURES: CrashSignatureRule[] = [
   {
     name: "HardFault",
-    regex: /HardFault(?:_Handler)?|HFSR=|CFSR=/i,
+    regex: /\bHardFault(?:_Handler)?\b|\bHFSR\s*=|\bCFSR\s*=/i,
     suggestedKnowledgeIds: ["kn-hardfault", "kn-dma"],
     hint: "ARM Cortex-M 硬件错误，请核对 CFSR/BFAR 寄存器与 PC 源码行。",
   },
   {
     name: "Guru Meditation",
-    regex: /Guru Meditation Error|LoadProhibited|StoreProhibited|InstrFetchProhibited/i,
+    regex: /Guru Meditation Error|\b(?:LoadProhibited|StoreProhibited|InstrFetchProhibited)\b/i,
     suggestedKnowledgeIds: ["kn-hardfault", "kn-stack"],
     hint: "ESP32 异常崩溃，请结合 EXCVADDR 与 Backtrace 地址解码源码行。",
   },
   {
     name: "Watchdog Reset",
-    regex: /watchdog|IWDGRSTF|Task watchdog got triggered|WDT reset/i,
+    regex:
+      /\b(?:IWDGRSTF|WWDGRSTF)\b|Task watchdog got triggered|\b(?:WDT|watchdog)\s*(?:reset|timeout|triggered|bark|bite|expired|fault|reboot)\b|(?:reset|triggered|reboot)\s+(?:by|due\s+to)\s+(?:WDT|watchdog)\b/i,
     suggestedKnowledgeIds: ["kn-nvic"],
     hint: "看门狗超时复位，检查死循环、阻塞延时或高优先级中断饿死。",
   },
   {
     name: "Assert Failed",
-    regex: /assert(?:ion)? failed|configASSERT|abort\(\)/i,
+    regex: /\bassert(?:ion)?\s+failed\b|\bconfigASSERT\b|\babort\(\)/i,
     suggestedKnowledgeIds: ["kn-stack"],
     hint: "断言失败或主动 abort，检查前置参数约束与 RTOS 句柄有效性。",
   },
   {
     name: "Brownout / Power Dip",
-    regex: /Brownout detector|BORRSTF|undervoltage/i,
+    regex: /Brownout detector|\bBORRSTF\b|\bundervoltage\s*(?:reset|fault|detected|lockout)?\b/i,
     suggestedKnowledgeIds: ["kn-gpio"],
     hint: "电源跌落触发欠压复位，检查动力电源与逻辑电源隔离及退耦电容。",
   },
   {
     name: "Heap / Stack Corruption",
-    regex: /heap corruption|stack overflow|Stack canary watchpoint/i,
+    regex: /\bheap\s+corruption\b|\bstack\s+overflow\b|Stack canary watchpoint/i,
     suggestedKnowledgeIds: ["kn-stack"],
     hint: "堆损坏或栈溢出，检查数组越界与任务栈水位线。",
   },
   {
     name: "I2C Bus Lock / HAL_BUSY",
-    regex: /HAL_BUSY|I2C.*timeout|I2C.*NACK/i,
+    regex: /\bHAL_BUSY\b|\bI2C\b[^\n]{0,40}\b(?:timeout|NACK|lock(?:ed|up)?|busy)\b/i,
     suggestedKnowledgeIds: ["kn-i2c"],
     hint: "I2C 总线异常或死锁，检查上拉电阻与 9 个 SCL 脉冲 Bus Clear。",
   },
@@ -62,7 +63,43 @@ export const CRASH_SIGNATURES: CrashSignatureRule[] = [
     suggestedKnowledgeIds: ["kn-ros-tf", "kn-linux-uart"],
     hint: "上位机进程崩溃或 ROS 2 TF/节点异常，检查时间戳同步与指针越界。",
   },
+  {
+    name: "Build / Compiler Error",
+    regex:
+      /(?:^|\s)[^\s:]+\.(?:c|cpp|cc|h|hpp|s|rs|py|ino)(?::\d+(?::\d+)?|\(\d+\)):\s*(?:fatal\s+error|error)\b|\bfatal\s+error:\s|\bundefined reference to\b|\bld returned [1-9]\d* exit status\b|\bcompilation terminated\b/i,
+    suggestedKnowledgeIds: ["kn-exam-se-c"],
+    hint: "构建或编译阶段出现错误，即使日志附带 PASS 标志也不应判定通过，请先修复编译报错。",
+  },
 ];
+
+// 明确否定语句识别：避免 "no HardFault" / "0 errors" / "未发生崩溃" 被误判为 FAIL
+const NEGATION_PREFIX_RE =
+  /(?:\b(?:no|zero|without|not|none|0)\s+(?:[a-z0-9_-]+\s+){0,2}|(?:无|没有|未发生|未出现|未检测到|未触发|0\s*个?)\s*)$/i;
+
+const ZERO_ERROR_LINE_RE =
+  /\b(?:0\s+errors?|errors?\s*[:=]\s*0|no\s+(?:errors?|faults?|hardfaults?|crash(?:es)?|watchdog\s+reset))\b/i;
+
+function isNegatedMatchOnLine(line: string, matchIndex: number): boolean {
+  if (ZERO_ERROR_LINE_RE.test(line)) {
+    // 若整行仅为汇总无错信息且无真实寄存器/文件行号报错
+    if (!/\b(?:CFSR|HFSR|BFAR)\s*=/i.test(line) && !/\.(?:c|cpp|h|hpp|rs):\d+:\s*(?:fatal\s+)?error/i.test(line)) {
+      return true;
+    }
+  }
+  const before = line.slice(Math.max(0, matchIndex - 32), matchIndex);
+  return NEGATION_PREFIX_RE.test(before);
+}
+
+function lineMatchesCrashRule(line: string, rule: CrashSignatureRule): boolean {
+  const m = rule.regex.exec(line);
+  if (!m) return false;
+  if (isNegatedMatchOnLine(line, m.index)) return false;
+  return true;
+}
+
+export function escapeRegExp(literal: string): string {
+  return literal.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
 
 export function decodeCortexMRegisters(log: string): Record<string, string> | undefined {
   const regs: Record<string, string> = {};
@@ -159,7 +196,16 @@ export function summarizeLogForLLM(log: string, maxLines = 24): string {
   return [...head, `... [已省略 ${lines.length - 22} 行正常日志以控制 Token] ...`, ...tail].join("\n");
 }
 
-export function judgeSerialLog(log: string, expectation: string): {
+export interface JudgeOptions {
+  /** 默认 false（安全字面量匹配，避免 [VERIFY_PASS] 方括号被当作字符类）；需要正则通配时显式开启 */
+  useRegex?: boolean;
+}
+
+export function judgeSerialLog(
+  log: string,
+  expectation: string,
+  options: JudgeOptions = {}
+): {
   evidence: FaultEvidence;
   suggestedKnowledgeIds: string[];
 } {
@@ -175,11 +221,14 @@ export function judgeSerialLog(log: string, expectation: string): {
     };
   }
 
-  // 1. 优先检查崩溃签名（FAIL）
+  const lines = trimmed.split(/\r?\n/);
+
+  // 1. 优先逐行检查崩溃与构建错误签名（FAIL，且过滤明确否定句）
   for (const rule of CRASH_SIGNATURES) {
-    if (rule.regex.test(trimmed)) {
+    const matchedLine = lines.find((line) => lineMatchesCrashRule(line, rule));
+    if (matchedLine) {
       const registers = decodeCortexMRegisters(trimmed);
-      const fileLine = extractFileLine(trimmed);
+      const fileLine = extractFileLine(matchedLine) ?? extractFileLine(trimmed);
       const regDetail = registers?.CFSR_BITS ? ` [${registers.CFSR_BITS}]` : "";
       const locDetail = fileLine ? `，定位至 ${fileLine}` : "";
       return {
@@ -188,7 +237,7 @@ export function judgeSerialLog(log: string, expectation: string): {
           signature: rule.name,
           fileLine,
           registers,
-          summary: `命中崩溃签名「${rule.name}」${regDetail}${locDetail}。${rule.hint}`,
+          summary: `命中错误/崩溃签名「${rule.name}」${regDetail}${locDetail}。${rule.hint}`,
           rawExcerpt: summarizeLogForLLM(trimmed, 14),
         },
         suggestedKnowledgeIds: rule.suggestedKnowledgeIds,
@@ -196,31 +245,30 @@ export function judgeSerialLog(log: string, expectation: string): {
     }
   }
 
-  // 2. 检查期望标志（PASS）
-  if (expectation.trim()) {
-    try {
-      const expectRe = new RegExp(expectation.trim(), "i");
-      if (expectRe.test(trimmed)) {
-        return {
-          evidence: {
-            verdict: "PASS",
-            summary: `串口输出命中验收期望「${expectation.trim()}」，且未检测到任何崩溃签名。`,
-            rawExcerpt: summarizeLogForLLM(trimmed, 10),
-          },
-          suggestedKnowledgeIds: [],
-        };
+  // 2. 检查期望标志（PASS）：默认字面量匹配（转义全部正则元字符），显式开启 useRegex 时才按正则解析
+  const expectedText = expectation.trim();
+  if (expectedText) {
+    let matchedPass = false;
+    if (options.useRegex) {
+      try {
+        matchedPass = new RegExp(expectedText, "i").test(trimmed);
+      } catch {
+        matchedPass = trimmed.toLowerCase().includes(expectedText.toLowerCase());
       }
-    } catch {
-      if (trimmed.includes(expectation.trim())) {
-        return {
-          evidence: {
-            verdict: "PASS",
-            summary: `串口输出包含验收关键词「${expectation.trim()}」，判定通过。`,
-            rawExcerpt: summarizeLogForLLM(trimmed, 10),
-          },
-          suggestedKnowledgeIds: [],
-        };
-      }
+    } else {
+      const literalRe = new RegExp(escapeRegExp(expectedText), "i");
+      matchedPass = literalRe.test(trimmed);
+    }
+
+    if (matchedPass) {
+      return {
+        evidence: {
+          verdict: "PASS",
+          summary: `串口输出命中验收期望「${expectedText}」（${options.useRegex ? "正则模式" : "字面量模式"}），且未检测到任何崩溃或构建错误签名。`,
+          rawExcerpt: summarizeLogForLLM(trimmed, 10),
+        },
+        suggestedKnowledgeIds: [],
+      };
     }
   }
 
@@ -229,7 +277,7 @@ export function judgeSerialLog(log: string, expectation: string): {
   return {
     evidence: {
       verdict,
-      summary: `未命中崩溃签名，但日志未出现期望标志「${expectation || "(未设置)"}」，判定为 TIMEOUT。`,
+      summary: `未命中崩溃签名，但日志未出现期望标志「${expectedText || "(未设置)"}」，判定为 TIMEOUT。`,
       rawExcerpt: summarizeLogForLLM(trimmed, 12),
     },
     suggestedKnowledgeIds: [],

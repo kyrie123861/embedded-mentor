@@ -1,0 +1,39 @@
+{
+  "name": "嵌入式自定义题库导入模板（JSON）",
+  "version": "1.0",
+  "note": "原创格式示例，可在应用「嵌入刷题 → 导入题库」直接选择本文件导入并参与 FSRS 调度。",
+  "questions": [
+    {
+      "chapterName": "第4章 嵌入式实时操作系统 (RTOS)",
+      "stem": "在 FreeRTOS 中，高优先级任务等待低优先级任务持有的互斥量时，通过哪种机制防止中等优先级任务造成无界阻塞？",
+      "options": [
+        "禁用全部硬件中断",
+        "优先级继承机制（临时提升互斥量持有者优先级）",
+        "直接杀死低优先级任务",
+        "把高优先级任务永久降级"
+      ],
+      "answer": "B",
+      "explanation": "互斥量（Mutex）支持优先级继承：当高优先级任务阻塞等待时，内核临时把持有者优先级抬升到与等待者一致，避免中优先级任务插队造成优先级反转。",
+      "knowledgeTag": "信号量、互斥量与优先级反转",
+      "dimension": "固件开发",
+      "difficulty": "L2",
+      "tags": ["FreeRTOS", "Mutex", "优先级反转"]
+    },
+    {
+      "chapterName": "第7章 嵌入式 C、软件工程与可靠性安全",
+      "stem": "使用 32 位无符号系统毫秒计数 uint32_t now 与 start 判断是否超过 500ms 时，可安全免疫 49.7 天计数回绕溢出的写法是？",
+      "options": [
+        "if (now >= start + 500)",
+        "if ((uint32_t)(now - start) >= 500U)",
+        "if ((int32_t)now - (int32_t)start >= 500)",
+        "if (now > 500)"
+      ],
+      "answer": "B",
+      "explanation": "无符号整型减法严格遵守模 2^32 运算，即使 now 已溢出回绕至较小值，(uint32_t)(now - start) 依然等于真实经过的毫秒数。",
+      "knowledgeTag": "嵌入式 C 内存模型与关键字",
+      "dimension": "固件开发",
+      "difficulty": "L2",
+      "tags": ["C语言", "无符号回绕", "定时器"]
+    }
+  ]
+}

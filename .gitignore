@@ -5,3 +5,8 @@ src-tauri/target/
 release/
 *.zip
 *.log
+
+# demo project local build artifacts (regenerable, contain machine paths)
+EmbeddedMentor-Demo/LED_Flow/build/
+# local manual test scratch
+测试/

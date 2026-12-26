@@ -79,7 +79,7 @@ export function InventoryPage() {
       {/* 标题栏 */}
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-default)] pb-4">
         <div>
-          <h1 className="page-title m-0">器件仓与项目推荐</h1>
+          <h1 className="page-title m-0">器件仓库</h1>
           <p className="mt-1 text-[14px] text-[var(--text-secondary)]">
             结合当前 {devices.length} 种器件库存与薄弱点推荐陪跑项目
           </p>
@@ -250,7 +250,7 @@ export function InventoryPage() {
 
         {devices.length === 0 ? (
           <div className="py-8 text-[14px] text-[var(--text-secondary)]">
-            器件仓为空。在上方输入你的开发板/传感器型号点击「录入」，或点击右上角「BOM 批量导入」。
+            器件仓库为空。在上方输入你的开发板/传感器型号点击「录入」，或点击右上角「BOM 批量导入」。
           </div>
         ) : (
         <div className="overflow-x-auto">

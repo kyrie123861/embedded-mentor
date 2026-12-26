@@ -1,6 +1,7 @@
 export type PageId =
   | "dashboard"
   | "workbench"
+  | "exam"
   | "experts"
   | "bug-graph"
   | "capability"
@@ -50,6 +51,21 @@ export type JudgeVerdict = "PASS" | "FAIL" | "TIMEOUT" | "IDLE";
 
 export type RiskLevel = "SAFE" | "MEDIUM" | "HIGH";
 
+export interface ProjectSourceSample {
+  file: string;
+  relPath: string;
+  content: string;
+}
+
+export interface ProjectKeyParams {
+  clockMHz?: string;
+  baudRates: number[];
+  timerConfigs: string[];
+  dmaChannels: string[];
+  i2cSpeeds: string[];
+  spiModes: string[];
+}
+
 export interface ProjectProfile {
   chip: string;
   buildCmd: string;
@@ -59,6 +75,8 @@ export interface ProjectProfile {
   peripherals: string[];
   structureSummary: string;
   detectedFiles: string[];
+  keyParams?: ProjectKeyParams;
+  sourceSamples?: ProjectSourceSample[];
 }
 
 export interface Project {
@@ -80,6 +98,7 @@ export interface Milestone {
   title: string;
   status: "todo" | "in_progress" | "done";
   order: number;
+  isTemplate?: boolean;
 }
 
 export interface ProjectTask {
@@ -91,6 +110,7 @@ export interface ProjectTask {
   source: "decompose" | "bug_fix" | "reinforce" | "manual";
   status: "todo" | "in_progress" | "done";
   understandingConfirmed?: boolean;
+  isTemplate?: boolean;
 }
 
 export interface FaultEvidence {
@@ -139,7 +159,7 @@ export interface ReviewLogEntry {
   nodeId: string;
   nodeName: string;
   rating: FsrsRatingLabel;
-  source: "log_fail" | "log_pass" | "drill" | "expert_confirm" | "manual";
+  source: "log_fail" | "log_pass" | "drill" | "expert_confirm" | "manual" | "exam";
   retrievability: number; // 0-100
   stabilityAfter: number;
   dueAfter: string;
@@ -188,13 +208,18 @@ export interface CapabilitySnapshot {
 export interface DailyPlanItem {
   id: string;
   title: string;
-  type: "project" | "reinforce" | "fsrs_due";
+  type: "project" | "reinforce" | "fsrs_due" | "exam_due" | "exam_weak" | "custom";
   completed: boolean;
   reason: string;
   estimatedMinutes: number;
   retrievability?: number;
   linkedNodeId?: string;
   linkedProjectId?: string;
+  linkedQuestionIds?: string[];
+  knowledgeTag?: string;
+  isCustom?: boolean;
+  pinned?: boolean;
+  isTemplate?: boolean;
 }
 
 export interface DailyPlan {
@@ -244,6 +269,9 @@ export interface ChatMessage {
   understandingPoint?: string;
   confirmedUnderstanding?: boolean;
   savedToGraph?: boolean;
+  routeSource?: "auto" | "mention" | "locked";
+  routeReason?: string;
+  providerName?: string;
   createdAt: string;
   tokensUsed?: number;
 }
@@ -282,16 +310,31 @@ export interface KnowledgeDoc {
   chapter: string;
   content: string;
   sourceUrl?: string;
+  sourceRepo?: string;
   license: string;
   version: string;
+  chipFamily?: string;
+  peripheral?: string;
+  protocol?: string;
+  pageNumber?: number;
   tags: string[];
 }
 
+export type DrillType =
+  | "predict-serial"
+  | "code-fix"
+  | "param-calc"
+  | "waveform-timing"
+  | "manual-qa";
+
 export interface DrillExercise {
   id: string;
+  projectId?: string;
   knowledgeNodeId: string;
   knowledgeNodeName: string;
-  type: "manual-qa" | "predict-serial" | "code-fix";
+  type: DrillType;
+  sourceFile?: string;
+  linkedQuestionId?: string;
   prompt: string;
   contextSnippet: string;
   expectedPattern: string; // 正则或关键输出，机器判卷
@@ -336,4 +379,89 @@ export interface QuoteItem {
   text: string;
   author: string;
   tag: string;
+}
+
+/* ==================== 嵌入刷题模块（与 FSRS / 错题图谱 / 计划 / 源码攻坚打通） ==================== */
+
+export type ExamDifficulty = "L1" | "L2" | "L3" | "L4";
+
+export type ExamAnswerLetter = "A" | "B" | "C" | "D";
+
+export interface ExamChapterMeta {
+  id: string;
+  name: string;
+  shortName: string;
+  description: string;
+  syllabusWeight: string;
+}
+
+export interface ExamQuestion {
+  id: string;
+  chapterId: string;
+  chapterName: string;
+  stem: string;
+  options: [string, string, string, string];
+  answer: ExamAnswerLetter;
+  explanation: string;
+  knowledgeTag: string;
+  knowledgeNodeId: string;
+  dimension: CapabilityDimension["dimension"];
+  difficulty: ExamDifficulty;
+  tags: string[];
+  source: "builtin" | "imported-json" | "imported-md";
+  sourceLabel?: string;
+}
+
+export interface ExamAttemptRecord {
+  id: string;
+  questionId: string;
+  selected: ExamAnswerLetter;
+  isCorrect: boolean;
+  confidentBefore: boolean;
+  elapsedSec: number;
+  mode: "chapter" | "daily" | "mock" | "knowledge";
+  fsrsRating: FsrsRatingLabel;
+  timestamp: string;
+}
+
+export interface WrongQuestionRecord {
+  id: string;
+  questionId: string;
+  questionStem: string;
+  chapterName: string;
+  knowledgeNodeId: string;
+  knowledgeTag: string;
+  dimension: CapabilityDimension["dimension"];
+  difficulty: ExamDifficulty;
+  wrongReason: string;
+  lastWrongAnswer: ExamAnswerLetter;
+  correctAnswer: ExamAnswerLetter;
+  recurrenceCount: number;
+  highConfidenceMistake: boolean;
+  status: "open" | "resolved";
+  linkedDrillId?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MockExamSessionRecord {
+  id: string;
+  title: string;
+  startedAt: string;
+  submittedAt: string;
+  durationMinutes: number;
+  elapsedSeconds: number;
+  totalCount: number;
+  correctCount: number;
+  score: number; // 按 75 分制折算
+  scorePct: number; // 百分制
+  passed: boolean; // >= 60%（即 45/75）
+  questionIds: string[];
+  answers: Record<string, ExamAnswerLetter>;
+  confidenceMap: Record<string, boolean>;
+  chapterBreakdown: Array<{
+    chapterName: string;
+    total: number;
+    correct: number;
+  }>;
 }

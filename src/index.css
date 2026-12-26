@@ -15,8 +15,9 @@ body,
   color: var(--text-primary);
   font-family: var(--font-sans);
   font-size: 14px;
-  line-height: 1.6;
+  line-height: 1.65;
   -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
 .font-mono-data {
@@ -24,23 +25,21 @@ body,
   font-variant-numeric: tabular-nums;
 }
 
+/* 彻底移除噪点方格纸背景，保留类名兼容 */
 .blueprint-grid {
   background-color: var(--bg-canvas);
-  background-image:
-    linear-gradient(to right, var(--bg-grid) 1px, transparent 1px),
-    linear-gradient(to bottom, var(--bg-grid) 1px, transparent 1px);
-  background-size: 28px 28px;
 }
 
 .blueprint-card {
   background-color: var(--bg-surface);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-card);
 }
 
 /* 三级标题体系 */
 .page-title {
-  font-size: 24px;
+  font-size: 21px;
   line-height: 1.3;
   font-weight: 600;
   letter-spacing: -0.015em;
@@ -48,20 +47,20 @@ body,
 }
 
 .section-title {
-  font-size: 17px;
+  font-size: 16px;
   line-height: 1.4;
   font-weight: 600;
   color: var(--text-primary);
 }
 
 .sub-title {
-  font-size: 15px;
+  font-size: 14.5px;
   line-height: 1.45;
   font-weight: 600;
   color: var(--text-primary);
 }
 
-/* 按钮语义规范：每页仅允许一个 btn-primary */
+/* 按钮语义规范 */
 .btn-primary {
   display: inline-flex;
   align-items: center;
@@ -71,15 +70,16 @@ body,
   border: 1px solid var(--accent);
   background-color: var(--accent);
   color: var(--text-inverse);
-  padding: 7px 14px;
-  font-size: 14px;
+  padding: 6px 13px;
+  font-size: 13.5px;
   font-weight: 500;
   cursor: pointer;
-  transition: background-color 140ms ease;
+  transition: background-color 140ms ease, border-color 140ms ease;
 }
 
 .btn-primary:hover:not(:disabled) {
   background-color: var(--accent-hover);
+  border-color: var(--accent-hover);
 }
 
 .btn-primary:disabled {
@@ -96,7 +96,7 @@ body,
   border: 1px solid var(--border-default);
   background-color: var(--bg-surface);
   color: var(--text-primary);
-  padding: 7px 13px;
+  padding: 6px 12px;
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
@@ -122,7 +122,7 @@ body,
   border: 1px solid transparent;
   background: transparent;
   color: var(--text-secondary);
-  padding: 6px 10px;
+  padding: 5px 9px;
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
@@ -134,6 +134,149 @@ body,
   background-color: var(--bg-subtle);
 }
 
+/* IDE 拖拽分栏手柄 */
+.split-handle-h {
+  position: relative;
+  height: 5px;
+  flex-shrink: 0;
+  cursor: row-resize;
+  background-color: var(--border-default);
+  transition: background-color 120ms ease;
+  z-index: 10;
+}
+
+.split-handle-h::after {
+  content: "";
+  position: absolute;
+  inset: -3px 0;
+}
+
+.split-handle-h:hover,
+.split-handle-h[data-dragging="true"] {
+  background-color: var(--accent);
+}
+
+.split-handle-v {
+  position: relative;
+  width: 4px;
+  flex-shrink: 0;
+  cursor: col-resize;
+  background-color: var(--border-default);
+  transition: background-color 120ms ease;
+  z-index: 10;
+}
+
+.split-handle-v::after {
+  content: "";
+  position: absolute;
+  inset: 0 -3px;
+}
+
+.split-handle-v:hover,
+.split-handle-v[data-dragging="true"] {
+  background-color: var(--accent);
+}
+
+/* 技术阅读排版体系（对标 Obsidian / Notion 中英文混排规范） */
+.prose-tech {
+  max-width: 74ch;
+  font-size: 14.5px;
+  line-height: 1.75;
+  color: var(--text-primary);
+  word-break: break-word;
+}
+
+.prose-tech > *:first-child {
+  margin-top: 0;
+}
+
+.prose-tech > *:last-child {
+  margin-bottom: 0;
+}
+
+.prose-tech p {
+  margin: 0.7em 0;
+}
+
+.prose-tech h1,
+.prose-tech h2,
+.prose-tech h3,
+.prose-tech h4 {
+  color: var(--text-primary);
+  font-weight: 600;
+  line-height: 1.4;
+  margin-top: 1.25em;
+  margin-bottom: 0.5em;
+}
+
+.prose-tech h1 { font-size: 18px; }
+.prose-tech h2 { font-size: 16px; }
+.prose-tech h3 { font-size: 15px; }
+.prose-tech h4 { font-size: 14.5px; }
+
+.prose-tech ul,
+.prose-tech ol {
+  margin: 0.65em 0;
+  padding-left: 1.5em;
+}
+
+.prose-tech ul {
+  list-style-type: disc;
+}
+
+.prose-tech ol {
+  list-style-type: decimal;
+}
+
+.prose-tech li {
+  margin: 0.35em 0;
+  padding-left: 0.15em;
+}
+
+.prose-tech blockquote {
+  margin: 0.85em 0;
+  padding: 0.5em 0.9em;
+  border-left: 3px solid var(--accent);
+  background-color: var(--bg-subtle);
+  color: var(--text-secondary);
+  border-radius: 0 var(--radius-xs) var(--radius-xs) 0;
+}
+
+.prose-tech code:not(pre code) {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  background-color: var(--bg-subtle);
+  color: var(--text-primary);
+  padding: 0.12em 0.42em;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-subtle);
+}
+
+.prose-tech hr {
+  border: none;
+  border-top: 1px solid var(--border-default);
+  margin: 1.1em 0;
+}
+
+.prose-tech table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0.9em 0;
+  font-size: 13.5px;
+}
+
+.prose-tech th,
+.prose-tech td {
+  border: 1px solid var(--border-default);
+  padding: 7px 10px;
+  text-align: left;
+}
+
+.prose-tech th {
+  background-color: var(--bg-subtle);
+  font-weight: 600;
+}
+
 /* Focus ring */
 button:focus-visible,
 input:focus-visible,
@@ -143,7 +286,7 @@ select:focus-visible {
   outline-offset: 1px;
 }
 
-/* Subtle engineering scrollbars */
+/* Subtle native scrollbars */
 ::-webkit-scrollbar {
   width: 7px;
   height: 7px;
@@ -154,19 +297,19 @@ select:focus-visible {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: var(--border-default);
-  border-radius: 2px;
+  background: var(--border-strong);
+  border-radius: 3px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--border-strong);
+  background: var(--text-muted);
 }
 
 /* Splash quote reveal */
 @keyframes draftFadeUp {
   from {
     opacity: 0;
-    transform: translateY(10px);
+    transform: translateY(8px);
   }
   to {
     opacity: 1;
@@ -175,7 +318,7 @@ select:focus-visible {
 }
 
 .animate-draft-reveal {
-  animation: draftFadeUp 520ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: draftFadeUp 460ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 /* React Flow theme bridge */

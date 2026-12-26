@@ -6,32 +6,28 @@ import {
   RefreshCw,
   RotateCcw,
   Terminal,
+  Trash2,
   XCircle,
   Zap,
 } from "lucide-react";
 import { ENGINEERING_QUOTES } from "@/data/seedData";
 import { EXPERT_META, testProviderConnection } from "@/lib/llm";
-import { isTauriRuntime, nativeListSerialPorts } from "@/lib/tauriBridge";
+import {
+  isTauriRuntime,
+  nativeExportTextFile,
+  nativeListSerialPorts,
+  type SerialPortInfo,
+} from "@/lib/tauriBridge";
 import { useAppStore } from "@/store/useAppStore";
 import type { ExpertRole, SettingsTabId, ThemeMode } from "@/types/models";
 
 const TABS: Array<{ id: SettingsTabId; label: string }> = [
   { id: "providers", label: "模型供应商" },
   { id: "hardware", label: "硬件配置" },
-  { id: "knowledge-sync", label: "知识库同步" },
+  { id: "knowledge-sync", label: "本地索引状态" },
   { id: "appearance", label: "主题与开场" },
   { id: "export", label: "数据导出" },
 ];
-
-function triggerDownload(filename: string, content: string, mime = "text/plain;charset=utf-8") {
-  const blob = new Blob([content], { type: mime });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(url);
-}
 
 export function SettingsPage() {
   const settingsTab = useAppStore((s) => s.settingsTab);
@@ -43,6 +39,7 @@ export function SettingsPage() {
   const saveProviderSecret = useAppStore((s) => s.saveProviderSecret);
   const clearProviderSecret = useAppStore((s) => s.clearProviderSecret);
   const addCustomProvider = useAppStore((s) => s.addCustomProvider);
+  const removeCustomProvider = useAppStore((s) => s.removeCustomProvider);
   const expertModelOverrides = useAppStore((s) => s.expertModelOverrides);
   const setExpertModelOverride = useAppStore((s) => s.setExpertModelOverride);
 
@@ -53,9 +50,8 @@ export function SettingsPage() {
   const splashEnabled = useAppStore((s) => s.splashEnabled);
   const setSplashEnabled = useAppStore((s) => s.setSplashEnabled);
   const kbVersion = useAppStore((s) => s.kbVersion);
-  const kbLastSyncAt = useAppStore((s) => s.kbLastSyncAt);
   const knowledgeDocs = useAppStore((s) => s.knowledgeDocs);
-  const syncPublicKnowledge = useAppStore((s) => s.syncPublicKnowledge);
+  const refreshLocalKnowledgeIndex = useAppStore((s) => s.refreshLocalKnowledgeIndex);
 
   const projects = useAppStore((s) => s.projects);
   const bugs = useAppStore((s) => s.bugs);
@@ -66,26 +62,89 @@ export function SettingsPage() {
 
   const [keyDrafts, setKeyDrafts] = useState<Record<string, string>>({});
   const [testingId, setTestingId] = useState<string | null>(null);
+  const [savingKeyId, setSavingKeyId] = useState<string | null>(null);
+  const [providerActionError, setProviderActionError] = useState<string>("");
   const [customName, setCustomName] = useState("");
+  const [customFormat, setCustomFormat] = useState<"openai" | "anthropic">("openai");
   const [customUrl, setCustomUrl] = useState("");
   const [customModel, setCustomModel] = useState("");
-  const [scannedPorts, setScannedPorts] = useState<string[]>([]);
+  const [customKey, setCustomKey] = useState("");
+  const [addingCustom, setAddingCustom] = useState(false);
+  const [customFeedback, setCustomFeedback] = useState<{
+    kind: "ok" | "error";
+    text: string;
+  } | null>(null);
+
+  const [scannedPorts, setScannedPorts] = useState<SerialPortInfo[]>([]);
+  const [scanningPorts, setScanningPorts] = useState(false);
+  const [scanDone, setScanDone] = useState(false);
+  const [scanError, setScanError] = useState("");
+  const [kbRefreshNotice, setKbRefreshNotice] = useState("");
+  const [exportNotice, setExportNotice] = useState<{
+    kind: "ok" | "error";
+    text: string;
+  } | null>(null);
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
 
   const handleTest = async (providerId: string) => {
     const prov = providers.find((p) => p.id === providerId);
     if (!prov) return;
+    setProviderActionError("");
     setTestingId(providerId);
-    const res = await testProviderConnection(prov, keyDrafts[providerId]?.trim() || undefined);
-    updateProviderConfig(providerId, {
-      lastTestStatus: res.ok ? "ok" : "error",
-      lastTestLatencyMs: res.latencyMs,
-      lastTestMessage: res.message,
-    });
-    setTestingId(null);
+    try {
+      const res = await testProviderConnection(prov, keyDrafts[providerId]?.trim() || undefined);
+      updateProviderConfig(providerId, {
+        lastTestStatus: res.ok ? "ok" : "error",
+        lastTestLatencyMs: res.latencyMs,
+        lastTestMessage: res.message,
+      });
+    } catch (err) {
+      updateProviderConfig(providerId, {
+        lastTestStatus: "error",
+        lastTestMessage: `测试连接异常：${err instanceof Error ? err.message : String(err)}`,
+      });
+    } finally {
+      setTestingId(null);
+    }
   };
 
-  const handleExportReport = () => {
+  const handleAddCustom = async () => {
+    setCustomFeedback(null);
+    setAddingCustom(true);
+    try {
+      const res = await addCustomProvider({
+        name: customName,
+        baseUrl: customUrl,
+        model: customModel,
+        apiFormat: customFormat,
+        apiKey: customKey,
+      });
+      if (!res.ok) {
+        setCustomFeedback({ kind: "error", text: res.error || "添加失败" });
+        return;
+      }
+      setCustomName("");
+      setCustomUrl("");
+      setCustomModel("");
+      setCustomKey("");
+      setCustomFeedback({
+        kind: "ok",
+        text: res.promotedToPrimary
+          ? "自定义供应商已添加并自动设为主供应商（API Key 已加密存储），可直接前往「专家对话」使用。"
+          : "自定义供应商已添加（API Key 仅加密写入系统凭据管理器，永不明文展示或回传前端）。",
+      });
+    } catch (err) {
+      setCustomFeedback({
+        kind: "error",
+        text: `添加失败：${err instanceof Error ? err.message : String(err)}`,
+      });
+    } finally {
+      setAddingCustom(false);
+    }
+  };
+
+  const handleExportReport = async () => {
+    setExportNotice(null);
     const latest = capabilitySnapshots[capabilitySnapshots.length - 1];
     const md = [
       `# 嵌入式项目陪跑导师 · 个人成长报告`,
@@ -101,30 +160,73 @@ export function SettingsPage() {
           }`
       ) ?? []),
       ``,
-      `## 二、已沉淀 Bug 图谱记录`,
+      `## 二、已沉淀错题图谱记录`,
       ...bugs.map(
         (b) =>
           `### [${b.status.toUpperCase()}] ${b.title}（复现 ×${b.recurrenceCount}）\n- 现象：${b.symptom}\n- 根因：${b.rootCause}\n- 解法：${b.solution}`
       ),
     ].join("\n");
-    triggerDownload("embedded-mentor-growth-report.md", md, "text/markdown;charset=utf-8");
+    try {
+      const res = await nativeExportTextFile(
+        "embedded-mentor-growth-report.md",
+        md,
+        "Markdown 文档 (*.md)|*.md|所有文件 (*.*)|*.*",
+        "text/markdown;charset=utf-8"
+      );
+      if (res.saved) {
+        setExportNotice({ kind: "ok", text: `成长报告已导出至：${res.path}` });
+      }
+    } catch (err) {
+      setExportNotice({
+        kind: "error",
+        text: `导出失败：${err instanceof Error ? err.message : String(err)}`,
+      });
+    }
   };
 
-  const handleExportGraphJson = () => {
-    triggerDownload(
-      "embedded-mentor-bug-graph.json",
-      JSON.stringify({ bugs, knowledgeNodes }, null, 2),
-      "application/json"
-    );
+  const handleExportGraphJson = async () => {
+    setExportNotice(null);
+    try {
+      const res = await nativeExportTextFile(
+        "embedded-mentor-bug-graph.json",
+        JSON.stringify({ bugs, knowledgeNodes }, null, 2),
+        "JSON 文件 (*.json)|*.json|所有文件 (*.*)|*.*",
+        "application/json"
+      );
+      if (res.saved) {
+        setExportNotice({ kind: "ok", text: `错题图谱已导出至：${res.path}` });
+      }
+    } catch (err) {
+      setExportNotice({
+        kind: "error",
+        text: `导出失败：${err instanceof Error ? err.message : String(err)}`,
+      });
+    }
   };
 
-  const handleExportDevicesCsv = () => {
+  const handleExportDevicesCsv = async () => {
+    setExportNotice(null);
     const header = "型号,类别,数量,接口,电平,驱动状态,备注";
     const rows = devices.map(
       (d) =>
         `"${d.model}","${d.category}",${d.quantity},"${d.interfaceType}","${d.voltageLevel}","${d.driverStatus}","${d.notes}"`
     );
-    triggerDownload("embedded-mentor-devices.csv", [header, ...rows].join("\n"), "text/csv;charset=utf-8");
+    try {
+      const res = await nativeExportTextFile(
+        "embedded-mentor-devices.csv",
+        [header, ...rows].join("\n"),
+        "CSV 表格 (*.csv)|*.csv|所有文件 (*.*)|*.*",
+        "text/csv;charset=utf-8"
+      );
+      if (res.saved) {
+        setExportNotice({ kind: "ok", text: `器件仓库已导出至：${res.path}` });
+      }
+    } catch (err) {
+      setExportNotice({
+        kind: "error",
+        text: `导出失败：${err instanceof Error ? err.message : String(err)}`,
+      });
+    }
   };
 
   return (
@@ -155,34 +257,65 @@ export function SettingsPage() {
         <div className="space-y-6">
           <p className="text-[14px] text-[var(--text-secondary)]">
             {isTauriRuntime()
-              ? "API Key 通过 Windows 系统凭据管理器加密存储，绝不明文落盘。"
-              : "当前为浏览器预览模式，打包桌面端后自动使用 Windows 凭据管理器加密存储。"}
+              ? "API Key 通过 Windows 系统凭据管理器加密存储（前端永不读取明文，仅显示「已保存」），全部测试连接与专家对话均由 Rust 后端直连。"
+              : "当前为浏览器预览模式；真实模型连接测试与对话已统一收口到桌面端 Rust 后端代理。"}
           </p>
+
+          {providerActionError && (
+            <div className="rounded-[var(--radius-xs)] border border-[var(--status-fail)] bg-[var(--status-fail-soft)] px-3 py-2 text-[13px] text-[var(--status-fail)]">
+              {providerActionError}
+            </div>
+          )}
 
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
             {providers.map((prov) => (
               <section
                 key={prov.id}
-                className={`blueprint-card space-y-3.5 p-5 ${
+                className={`blueprint-card min-w-0 space-y-3.5 overflow-hidden p-5 ${
                   prov.isPrimary ? "border-[var(--accent)]" : ""
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2.5">
-                    <h2 className="sub-title m-0">{prov.name}</h2>
+                  <div className="flex min-w-0 flex-1 items-center gap-2">
+                    <h2
+                      className="sub-title m-0 min-w-0 truncate"
+                      title={prov.name}
+                    >
+                      {prov.name}
+                    </h2>
                     {prov.isPrimary && (
-                      <span className="font-mono-data text-[13px] text-[var(--accent)]">
+                      <span className="shrink-0 font-mono-data text-[12.5px] text-[var(--accent)]">
                         当前主用
                       </span>
                     )}
                   </div>
-                  <button
-                    onClick={() => setPrimaryProvider(prov.id)}
-                    disabled={prov.isPrimary}
-                    className="btn-ghost"
-                  >
-                    {prov.isPrimary ? "已启用" : "设为主供应商"}
-                  </button>
+                  <div className="flex shrink-0 items-center gap-1">
+                    <button
+                      onClick={() => setPrimaryProvider(prov.id)}
+                      disabled={prov.isPrimary}
+                      className="btn-ghost"
+                    >
+                      {prov.isPrimary ? "已启用" : "设为主供应商"}
+                    </button>
+                    {prov.preset === "custom" && (
+                      <button
+                        onClick={async () => {
+                          setProviderActionError("");
+                          try {
+                            await removeCustomProvider(prov.id);
+                          } catch (err) {
+                            setProviderActionError(
+                              `删除供应商失败：${err instanceof Error ? err.message : String(err)}`
+                            );
+                          }
+                        }}
+                        title="删除自定义供应商并清理密钥"
+                        className="btn-ghost !p-1.5 text-[var(--text-muted)] hover:text-[var(--status-fail)]"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 {prov.preset === "ollama" ? (
@@ -195,32 +328,57 @@ export function SettingsPage() {
                     )}
                   </div>
                 ) : (
-                  <div className="flex gap-2">
+                  <div className="flex min-w-0 gap-2">
                     <input
                       type="password"
+                      autoComplete="new-password"
                       value={keyDrafts[prov.id] ?? ""}
                       onChange={(e) =>
                         setKeyDrafts((s) => ({ ...s, [prov.id]: e.target.value }))
                       }
                       placeholder={
-                        prov.hasKey ? `已保存：${prov.maskedKey}` : "输入 API Key..."
+                        prov.hasKey ? "已保存（系统凭据管理器加密）" : "输入 API Key..."
                       }
-                      className="font-mono-data flex-1 rounded-[var(--radius-xs)] border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2 text-[13px]"
+                      className="font-mono-data min-w-0 flex-1 rounded-[var(--radius-xs)] border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2 text-[13px]"
                     />
                     <button
+                      disabled={savingKeyId === prov.id}
                       onClick={async () => {
                         if (!keyDrafts[prov.id]?.trim()) return;
-                        await saveProviderSecret(prov.id, keyDrafts[prov.id]);
-                        setKeyDrafts((s) => ({ ...s, [prov.id]: "" }));
+                        setProviderActionError("");
+                        setSavingKeyId(prov.id);
+                        try {
+                          await saveProviderSecret(prov.id, keyDrafts[prov.id]);
+                          setKeyDrafts((s) => ({ ...s, [prov.id]: "" }));
+                        } catch (err) {
+                          setProviderActionError(
+                            `保存密钥失败：${err instanceof Error ? err.message : String(err)}`
+                          );
+                        } finally {
+                          setSavingKeyId(null);
+                        }
                       }}
-                      className="btn-secondary"
+                      className="btn-secondary shrink-0"
                     >
-                      保存
+                      {savingKeyId === prov.id ? "保存中..." : "保存"}
                     </button>
                     {prov.hasKey && (
                       <button
-                        onClick={() => void clearProviderSecret(prov.id)}
-                        className="btn-ghost"
+                        disabled={savingKeyId === prov.id}
+                        onClick={async () => {
+                          setProviderActionError("");
+                          setSavingKeyId(prov.id);
+                          try {
+                            await clearProviderSecret(prov.id);
+                          } catch (err) {
+                            setProviderActionError(
+                              `清除密钥失败：${err instanceof Error ? err.message : String(err)}`
+                            );
+                          } finally {
+                            setSavingKeyId(null);
+                          }
+                        }}
+                        className="btn-ghost shrink-0"
                       >
                         清除
                       </button>
@@ -232,11 +390,13 @@ export function SettingsPage() {
                   <input
                     list={`models-${prov.id}`}
                     value={prov.model}
-                    onChange={(e) =>
-                      updateProviderConfig(prov.id, { model: e.target.value })
-                    }
+                    onChange={(e) => {
+                      const res = updateProviderConfig(prov.id, { model: e.target.value });
+                      if (!res.ok && res.error) setProviderActionError(res.error);
+                      else setProviderActionError("");
+                    }}
                     placeholder="模型名"
-                    className="font-mono-data rounded-[var(--radius-xs)] border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-1.5 text-[13px]"
+                    className="font-mono-data min-w-0 w-full rounded-[var(--radius-xs)] border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-1.5 text-[13px]"
                   />
                   <datalist id={`models-${prov.id}`}>
                     {prov.availableModels.map((m) => (
@@ -245,22 +405,24 @@ export function SettingsPage() {
                   </datalist>
                   <input
                     value={prov.baseUrl}
-                    onChange={(e) =>
-                      updateProviderConfig(prov.id, { baseUrl: e.target.value })
-                    }
+                    onChange={(e) => {
+                      const res = updateProviderConfig(prov.id, { baseUrl: e.target.value });
+                      if (!res.ok && res.error) setProviderActionError(res.error);
+                      else setProviderActionError("");
+                    }}
                     placeholder="接口地址"
-                    className="font-mono-data rounded-[var(--radius-xs)] border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-1.5 text-[13px]"
+                    className="font-mono-data min-w-0 w-full rounded-[var(--radius-xs)] border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-1.5 text-[13px]"
                   />
                 </div>
 
                 <div className="flex items-center justify-between border-t border-[var(--border-subtle)] pt-3 text-[13px]">
-                  <span className="font-mono-data text-[var(--text-secondary)]">
+                  <span className="truncate font-mono-data text-[var(--text-secondary)]">
                     {prov.monthlyTokens.toLocaleString()} tok · ¥{prov.estimatedCostCny.toFixed(2)}
                   </span>
                   <button
                     onClick={() => void handleTest(prov.id)}
                     disabled={testingId === prov.id}
-                    className="btn-ghost"
+                    className="btn-ghost shrink-0"
                   >
                     <Zap className="h-3.5 w-3.5 text-[var(--accent)]" />
                     <span>{testingId === prov.id ? "测试中..." : "测试连接"}</span>
@@ -269,7 +431,7 @@ export function SettingsPage() {
 
                 {prov.lastTestMessage && (
                   <div
-                    className="flex items-center gap-2 text-[13px]"
+                    className="flex items-start gap-2 text-[13px]"
                     style={{
                       color:
                         prov.lastTestStatus === "ok"
@@ -278,57 +440,129 @@ export function SettingsPage() {
                     }}
                   >
                     {prov.lastTestStatus === "ok" ? (
-                      <CheckCircle2 className="h-4 w-4" />
+                      <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
                     ) : (
-                      <XCircle className="h-4 w-4" />
+                      <XCircle className="mt-0.5 h-4 w-4 shrink-0" />
                     )}
-                    <span>{prov.lastTestMessage}</span>
+                    <span className="min-w-0 flex-1 break-words line-clamp-3">
+                      {prov.lastTestMessage}
+                    </span>
                   </div>
                 )}
               </section>
             ))}
           </div>
 
-          {/* 自定义供应商：本页唯一橙色主按钮 */}
+          {/* 自定义供应商：字段严格对应 + 名称防 Key 泄漏 + 密码框直存密钥 */}
           <section className="blueprint-card space-y-4 p-5">
-            <h2 className="section-title m-0">添加自定义供应商</h2>
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
-              <input
-                value={customName}
-                onChange={(e) => setCustomName(e.target.value)}
-                placeholder="供应商名称"
-                className="rounded-[var(--radius-xs)] border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2 text-[14px]"
-              />
-              <input
-                value={customUrl}
-                onChange={(e) => setCustomUrl(e.target.value)}
-                placeholder="https://.../v1"
-                className="font-mono-data rounded-[var(--radius-xs)] border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2 text-[13px]"
-              />
-              <input
-                value={customModel}
-                onChange={(e) => setCustomModel(e.target.value)}
-                placeholder="模型名"
-                className="font-mono-data rounded-[var(--radius-xs)] border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2 text-[13px]"
-              />
-              <button
-                onClick={() => {
-                  if (!customName.trim() || !customUrl.trim()) return;
-                  addCustomProvider(
-                    customName.trim(),
-                    customUrl.trim(),
-                    customModel.trim() || "gpt-4o-mini"
-                  );
-                  setCustomName("");
-                  setCustomUrl("");
-                  setCustomModel("");
-                }}
-                className="btn-primary"
-              >
-                <Plus className="h-4 w-4" />
-                <span>添加供应商</span>
-              </button>
+            <div>
+              <h2 className="section-title m-0">添加自定义供应商</h2>
+              <p className="mt-1 text-[13px] text-[var(--text-secondary)]">
+                支持任意 OpenAI 兼容或 Anthropic 协议中转站/自建服务；名称留空自动按域名命名，API Key 严格走密码框并加密存盘。
+              </p>
             </div>
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              <div>
+                <label className="text-[12.5px] text-[var(--text-secondary)]">
+                  供应商名称（选填，留空自动命名）
+                </label>
+                <input
+                  type="text"
+                  autoComplete="off"
+                  maxLength={40}
+                  value={customName}
+                  onChange={(e) => setCustomName(e.target.value)}
+                  placeholder="例如：实验室网关 / 硅基流动"
+                  className="mt-1 w-full rounded-[var(--radius-xs)] border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2 text-[14px]"
+                />
+              </div>
+              <div>
+                <label className="text-[12.5px] text-[var(--text-secondary)]">
+                  协议格式
+                </label>
+                <select
+                  value={customFormat}
+                  onChange={(e) =>
+                    setCustomFormat(e.target.value as "openai" | "anthropic")
+                  }
+                  className="mt-1 w-full rounded-[var(--radius-xs)] border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2 text-[14px]"
+                >
+                  <option value="openai">OpenAI 兼容 (/chat/completions)</option>
+                  <option value="anthropic">Anthropic 协议 (/messages)</option>
+                </select>
+              </div>
+              <div>
+                <label className="text-[12.5px] text-[var(--text-secondary)]">
+                  接口地址 Base URL *
+                </label>
+                <input
+                  type="url"
+                  autoComplete="off"
+                  value={customUrl}
+                  onChange={(e) => setCustomUrl(e.target.value)}
+                  placeholder="https://api.example.com/v1"
+                  className="font-mono-data mt-1 w-full rounded-[var(--radius-xs)] border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2 text-[13px]"
+                />
+              </div>
+              <div>
+                <label className="text-[12.5px] text-[var(--text-secondary)]">
+                  默认模型名 *
+                </label>
+                <input
+                  type="text"
+                  autoComplete="off"
+                  value={customModel}
+                  onChange={(e) => setCustomModel(e.target.value)}
+                  placeholder="例如：deepseek-chat / qwen-plus / gpt-4o-mini"
+                  className="font-mono-data mt-1 w-full rounded-[var(--radius-xs)] border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2 text-[13px]"
+                />
+              </div>
+              <div className="md:col-span-2">
+                <label className="text-[12.5px] text-[var(--text-secondary)]">
+                  API Key（选填，将直接加密写入系统凭据管理器）
+                </label>
+                <div className="mt-1 flex flex-wrap gap-2">
+                  <input
+                    type="password"
+                    autoComplete="new-password"
+                    value={customKey}
+                    onChange={(e) => setCustomKey(e.target.value)}
+                    placeholder="sk-...（可留空，添加后再于卡片中填写）"
+                    className="font-mono-data min-w-[220px] flex-1 rounded-[var(--radius-xs)] border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2 text-[13px]"
+                  />
+                  <button
+                    disabled={addingCustom}
+                    onClick={() => void handleAddCustom()}
+                    className="btn-primary shrink-0"
+                  >
+                    <Plus className="h-4 w-4" />
+                    <span>{addingCustom ? "添加中..." : "添加供应商"}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {customFeedback && (
+              <div
+                className="rounded-[var(--radius-xs)] border px-3 py-2 text-[13px]"
+                style={{
+                  borderColor:
+                    customFeedback.kind === "ok"
+                      ? "var(--status-pass)"
+                      : "var(--status-fail)",
+                  backgroundColor:
+                    customFeedback.kind === "ok"
+                      ? "var(--status-pass-soft)"
+                      : "var(--status-fail-soft)",
+                  color:
+                    customFeedback.kind === "ok"
+                      ? "var(--status-pass)"
+                      : "var(--status-fail)",
+                }}
+              >
+                {customFeedback.text}
+              </div>
+            )}
           </section>
 
           {/* 专家独立模型覆盖 */}
@@ -369,6 +603,7 @@ export function SettingsPage() {
               <input
                 value={hardwareStatus.serialPort}
                 onChange={(e) => updateHardwareStatus({ serialPort: e.target.value })}
+                placeholder="留空自动检测（点击下方扫描本机串口）"
                 className="font-mono-data mt-1.5 w-full rounded-[var(--radius-xs)] border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2 text-[14px]"
               />
             </div>
@@ -391,20 +626,34 @@ export function SettingsPage() {
               <input
                 value={hardwareStatus.sshHost}
                 onChange={(e) => updateHardwareStatus({ sshHost: e.target.value })}
+                placeholder="例如：ubuntu@192.168.1.100"
                 className="font-mono-data mt-1.5 w-full rounded-[var(--radius-xs)] border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2 text-[14px]"
               />
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-3">
             <button
+              disabled={scanningPorts}
               onClick={async () => {
-                const list = await nativeListSerialPorts();
-                setScannedPorts(list.map((p) => p.label));
+                setScanError("");
+                setScanningPorts(true);
+                try {
+                  const list = await nativeListSerialPorts();
+                  setScannedPorts(list);
+                  setScanDone(true);
+                  if (list.length > 0 && !hardwareStatus.serialPort) {
+                    updateHardwareStatus({ serialPort: list[0].name });
+                  }
+                } catch (err) {
+                  setScanError(err instanceof Error ? err.message : String(err));
+                } finally {
+                  setScanningPorts(false);
+                }
               }}
               className="btn-primary"
             >
               <Terminal className="h-4 w-4" />
-              <span>扫描本机串口</span>
+              <span>{scanningPorts ? "扫描中..." : "扫描本机串口"}</span>
             </button>
             <button
               onClick={() =>
@@ -417,36 +666,75 @@ export function SettingsPage() {
               当前模式：{hardwareStatus.mode === "live" ? "真机直连" : "日志回放"}
             </button>
           </div>
+          {scanError && (
+            <div className="text-[13px] text-[var(--status-fail)]">{scanError}</div>
+          )}
+          {scanDone && scannedPorts.length === 0 && !scanError && (
+            <div className="text-[13px] text-[var(--text-secondary)]">
+              未检测到可用物理串口（请检查 USB-TTL / 开发板连接与驱动后重新扫描）。
+            </div>
+          )}
           {scannedPorts.length > 0 && (
-            <div className="font-mono-data text-[13px] text-[var(--text-secondary)]">
-              检测到端口：{scannedPorts.join(" ｜ ")}
+            <div className="flex flex-wrap items-center gap-2 text-[13px]">
+              <span className="text-[var(--text-secondary)]">检测到端口（点击选用）：</span>
+              {scannedPorts.map((p) => (
+                <button
+                  key={p.name}
+                  onClick={() => updateHardwareStatus({ serialPort: p.name })}
+                  className="btn-secondary !py-1 font-mono-data text-[12.5px]"
+                >
+                  {p.label}
+                </button>
+              ))}
             </div>
           )}
         </section>
       )}
 
-      {/* 3. 知识库同步 */}
+      {/* 3. 本地索引状态 */}
       {settingsTab === "knowledge-sync" && (
         <section className="blueprint-card max-w-2xl space-y-5 p-5">
-          <h2 className="section-title m-0">公共知识库同步</h2>
+          <div>
+            <h2 className="section-title m-0">本地知识索引状态</h2>
+            <p className="mt-1 text-[13px] text-[var(--text-secondary)]">
+              当前知识文库为完全离线本地索引（内置开源文档快照 + 常见芯片手册示例索引 + 个人笔记与 PDF 切分），不依赖远程云端同步服务。
+            </p>
+          </div>
           <div className="divide-y divide-[var(--border-subtle)] text-[14px]">
             <div className="flex justify-between py-3">
-              <span className="text-[var(--text-secondary)]">当前版本</span>
+              <span className="text-[var(--text-secondary)]">应用与索引版本</span>
               <span className="font-mono-data">v{kbVersion}</span>
             </div>
             <div className="flex justify-between py-3">
-              <span className="text-[var(--text-secondary)]">本地条目数</span>
+              <span className="text-[var(--text-secondary)]">总索引条目</span>
               <span className="font-mono-data">{knowledgeDocs.length} 篇</span>
             </div>
             <div className="flex justify-between py-3">
-              <span className="text-[var(--text-secondary)]">上次同步</span>
-              <span className="font-mono-data">{kbLastSyncAt}</span>
+              <span className="text-[var(--text-secondary)]">开源文档 / 手册示例 / 个人笔记与 PDF</span>
+              <span className="font-mono-data">
+                {knowledgeDocs.filter((d) => d.layer === "public").length} /{" "}
+                {knowledgeDocs.filter((d) => d.layer === "manual-index").length} /{" "}
+                {knowledgeDocs.filter((d) => d.layer === "personal").length}
+              </span>
             </div>
           </div>
-          <button onClick={syncPublicKnowledge} className="btn-primary">
+          <button
+            onClick={() => {
+              const info = refreshLocalKnowledgeIndex();
+              setKbRefreshNotice(
+                `本地索引状态已刷新（v${info.version}）：共 ${info.total} 篇，新增内置条目 ${info.addedBuiltin} 篇，个人资料 ${info.personalCount} 篇完整保留。`
+              );
+            }}
+            className="btn-primary"
+          >
             <RefreshCw className="h-4 w-4" />
-            <span>立即检查增量同步</span>
+            <span>刷新本地索引状态</span>
           </button>
+          {kbRefreshNotice && (
+            <div className="rounded-[var(--radius-xs)] border border-[var(--status-pass)] bg-[var(--status-pass-soft)] px-3 py-2 text-[13px] text-[var(--status-pass)]">
+              {kbRefreshNotice}
+            </div>
+          )}
         </section>
       )}
 
@@ -465,11 +753,7 @@ export function SettingsPage() {
               <button
                 key={m}
                 onClick={() => setTheme(m)}
-                className={
-                  theme === m
-                    ? "btn-primary"
-                    : "btn-secondary"
-                }
+                className={theme === m ? "btn-primary" : "btn-secondary"}
               >
                 {label}
               </button>
@@ -511,19 +795,40 @@ export function SettingsPage() {
         <section className="blueprint-card max-w-2xl space-y-5 p-5">
           <h2 className="section-title m-0">数据导出与本地重置</h2>
           <div className="flex flex-wrap gap-3">
-            <button onClick={handleExportReport} className="btn-primary">
+            <button onClick={() => void handleExportReport()} className="btn-primary">
               <Download className="h-4 w-4" />
               <span>导出成长报告 (.md)</span>
             </button>
-            <button onClick={handleExportGraphJson} className="btn-secondary">
+            <button onClick={() => void handleExportGraphJson()} className="btn-secondary">
               <Download className="h-4 w-4" />
-              <span>导出 Bug 图谱 (.json)</span>
+              <span>导出错题图谱 (.json)</span>
             </button>
-            <button onClick={handleExportDevicesCsv} className="btn-secondary">
+            <button onClick={() => void handleExportDevicesCsv()} className="btn-secondary">
               <Download className="h-4 w-4" />
-              <span>导出器件仓 (.csv)</span>
+              <span>导出器件仓库 (.csv)</span>
             </button>
           </div>
+          {exportNotice && (
+            <div
+              className="rounded-[var(--radius-xs)] border px-3 py-2 text-[13px] break-all"
+              style={{
+                borderColor:
+                  exportNotice.kind === "ok"
+                    ? "var(--status-pass)"
+                    : "var(--status-fail)",
+                backgroundColor:
+                  exportNotice.kind === "ok"
+                    ? "var(--status-pass-soft)"
+                    : "var(--status-fail-soft)",
+                color:
+                  exportNotice.kind === "ok"
+                    ? "var(--status-pass)"
+                    : "var(--status-fail)",
+              }}
+            >
+              {exportNotice.text}
+            </div>
+          )}
           <div className="border-t border-[var(--border-default)] pt-4">
             <button
               onClick={() => setConfirmClearOpen(true)}
@@ -541,7 +846,7 @@ export function SettingsPage() {
                   确认清空全部本地数据？
                 </h3>
                 <p className="mt-3 text-[14px] text-[var(--text-secondary)]">
-                  此操作将删除本机所有项目、任务、Bug 图谱、能力快照、器件仓与对话记录，恢复到全新出厂空状态（公共知识库与模型供应商预设保留）。
+                  此操作将删除本机所有项目、任务、错题图谱、能力快照、器件仓库与对话记录，恢复到全新出厂空状态（公共知识文库与模型供应商预设保留）。
                 </p>
                 <div className="mt-5 flex justify-end gap-3">
                   <button

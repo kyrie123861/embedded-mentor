@@ -34,7 +34,7 @@ export function SplashScreen() {
       onClick={dismissSplash}
       role="button"
       tabIndex={0}
-      aria-label="跳过开场仪式进入驾驶舱"
+      aria-label="跳过开场仪式进入今日驾驶"
       className="blueprint-grid fixed inset-0 z-50 flex cursor-pointer flex-col justify-between p-12 select-none"
     >
       {/* 左上角极简规格标注 */}
@@ -61,7 +61,7 @@ export function SplashScreen() {
 
       {/* 底部栏 */}
       <div className="flex items-center justify-between border-t border-[var(--border-default)] pt-4 text-[13px] text-[var(--text-muted)]">
-        <span>本地优先 · 嵌入式项目陪跑工作台</span>
+        <span>本地优先 · 嵌入式项目陪跑导师</span>
         <span className="font-mono-data">3.0s</span>
       </div>
     </div>

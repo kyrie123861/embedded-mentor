@@ -3,14 +3,15 @@ import { useAppStore } from "@/store/useAppStore";
 import type { PageId } from "@/types/models";
 
 const PAGE_COMMANDS: Array<{ id: PageId; label: string }> = [
-  { id: "dashboard", label: "驾驶舱 · 今日计划与项目总览" },
-  { id: "workbench", label: "项目工作台 · 六步陪跑与硬件判定" },
-  { id: "experts", label: "多专家对话 · 硬件 / 固件 / Linux-ROS / 测试" },
-  { id: "bug-graph", label: "Bug 图谱 · 掌握度与高置信盲区" },
-  { id: "capability", label: "能力画像与攻坚 · 横向条形图与练习" },
-  { id: "knowledge", label: "嵌入式知识库 · 离线检索与手册索引" },
-  { id: "inventory", label: "器件仓与推荐 · BOM 与三档项目" },
-  { id: "settings", label: "设置 · 模型供应商 / 主题 / 数据导出" },
+  { id: "dashboard", label: "今日驾驶 · 今日计划与项目总览" },
+  { id: "workbench", label: "项目陪跑 · 六步陪跑与硬件判定" },
+  { id: "experts", label: "专家对话 · 硬件 / 固件 / Linux-ROS / 测试" },
+  { id: "exam", label: "嵌入刷题 · 嵌入式知识题库 / 每日一练 / 模拟测验" },
+  { id: "capability", label: "能力攻坚 · 能力维度与源码练习" },
+  { id: "bug-graph", label: "错题图谱 · 硬件 Bug、刷题错题与高置信盲区" },
+  { id: "knowledge", label: "知识文库 · 离线检索与同知识点刷题" },
+  { id: "inventory", label: "器件仓库 · BOM 与三档项目推荐" },
+  { id: "settings", label: "系统设置 · 模型供应商 / 主题 / 数据导出" },
 ];
 
 export function CommandPalette() {

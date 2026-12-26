@@ -6,6 +6,7 @@ import { CreateProjectWizard } from "@/components/onboarding/CreateProjectWizard
 import { BugGraphPage } from "@/pages/BugGraphPage";
 import { CapabilityPage } from "@/pages/CapabilityPage";
 import { DashboardPage } from "@/pages/DashboardPage";
+import { ExamPage } from "@/pages/ExamPage";
 import { ExpertsPage } from "@/pages/ExpertsPage";
 import { InventoryPage } from "@/pages/InventoryPage";
 import { KnowledgePage } from "@/pages/KnowledgePage";
@@ -18,6 +19,7 @@ import type { PageId } from "@/types/models";
 const VALID_PAGES: PageId[] = [
   "dashboard",
   "workbench",
+  "exam",
   "experts",
   "bug-graph",
   "capability",
@@ -55,6 +57,7 @@ export default function App() {
       <AppShell>
         {activePage === "dashboard" && <DashboardPage />}
         {activePage === "workbench" && <WorkbenchPage />}
+        {activePage === "exam" && <ExamPage />}
         {activePage === "experts" && <ExpertsPage />}
         {activePage === "bug-graph" && <BugGraphPage />}
         {activePage === "capability" && <CapabilityPage />}

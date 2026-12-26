@@ -8,8 +8,30 @@ import type {
   RecommendedProject,
 } from "@/types/models";
 
+const MAX_MODEL_DISPLAY_LEN = 48;
+
 export function isHighConfidenceBlindSpot(node: KnowledgeNode): boolean {
   return node.selfConfidence >= 4 && (node.masteryScore < 65 || node.bugCount >= 2);
+}
+
+function sanitizeModelName(raw: string): string {
+  const clean = raw.replace(/\s+/g, " ").trim();
+  if (clean.length <= MAX_MODEL_DISPLAY_LEN) return clean;
+  return `${clean.slice(0, MAX_MODEL_DISPLAY_LEN - 1)}…`;
+}
+
+/**
+ * 精准判断某器件是否属于 Linux / ROS 上位机平台：
+ * 使用词边界并显式排除 SPI 外设、Raspberry Pi Pico (RP2040 MCU) 等非 Linux 器件。
+ */
+function isLinuxSbcDevice(device: DeviceItem): boolean {
+  const text = `${device.model} ${device.interfaceType} ${device.notes ?? ""}`.toLowerCase();
+  if (/\braspberry\s*pi\s*pico\b|\brp2040\b|\brp2350\b/i.test(text)) {
+    return false;
+  }
+  return /\b(?:linux|ros2?|rk35\d\d|rk33\d\d|imx\d+|jetson|orange\s*pi|nano\s*pi|banana\s*pi|raspberry\s*pi|rpi[345]?|beaglebone)\b/i.test(
+    text
+  );
 }
 
 export function generateProjectRecommendations(
@@ -17,13 +39,21 @@ export function generateProjectRecommendations(
   dimensions: CapabilityDimension[],
   nodes: KnowledgeNode[]
 ): RecommendedProject[] {
-  if (devices.length === 0) return [];
+  const validDevices = devices
+    .map((d) => ({ ...d, model: sanitizeModelName(d.model ?? "") }))
+    .filter((d) => d.model.length > 0);
 
-  const deviceText = devices.map((d) => `${d.model} ${d.interfaceType}`).join(" ").toLowerCase();
-  const hasSTM32 = deviceText.includes("stm32");
-  const hasESP32 = deviceText.includes("esp32");
-  const hasLinux = deviceText.includes("linux") || deviceText.includes("pi") || deviceText.includes("ros");
-  const hasIMU = deviceText.includes("mpu") || deviceText.includes("imu");
+  if (validDevices.length === 0) return [];
+
+  const deviceText = validDevices
+    .map((d) => `${d.model} ${d.interfaceType}`)
+    .join(" ")
+    .toLowerCase();
+
+  const hasSTM32 = /\bstm32[a-z0-9]*/i.test(deviceText);
+  const hasESP32 = /\besp32[a-z0-9-]*/i.test(deviceText);
+  const hasLinux = validDevices.some(isLinuxSbcDevice);
+  const hasIMU = /\b(?:mpu\d+|imu|icm\d+|bmi\d+|lsm6)\b/i.test(deviceText);
 
   const weakestDims = [...dimensions]
     .filter((d): d is typeof d & { score: number } => d.score !== null && d.score > 0)
@@ -34,7 +64,7 @@ export function generateProjectRecommendations(
   const blindSpots = nodes.filter(isHighConfidenceBlindSpot).map((n) => n.name);
   const focusLabel = blindSpots[0] || weakestDims[0] || "外设驱动与串口验证";
   const primaryMcu =
-    devices.find((d) => d.category === "MCU/主控")?.model || devices[0].model;
+    validDevices.find((d) => d.category === "MCU/主控")?.model || validDevices[0].model;
 
   return [
     {
